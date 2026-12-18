@@ -33,8 +33,8 @@ Six phases, each building on the last.
 
 ## Phase 4: Dashboard queue and claim view
 - Brand fonts, colors and light/dark surfaces; a queue with a state badge per claim; a claim page with the story, items, documents, policy and decision
-- [ ] vitest covers the queue and claim components
-- [ ] Playwright MCP check: the queue shows 25 claims, and opening CLM-1001 shows its details
+- [x] vitest covers the queue and claim components
+- [x] Playwright MCP check: the queue shows 25 claims, and opening CLM-1001 shows its details
 
 ## Phase 5: Live steps, sign-off and instructions
 - The claim page shows the agent's steps as they arrive; a sign-off control for `awaiting_sign_off` claims; a read-only instructions page

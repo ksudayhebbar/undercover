@@ -1,11 +1,11 @@
 # Status
 
-The pilot is being built to `docs/PLAN.md`. Phases 1 to 3 are done.
+The pilot is being built to `docs/PLAN.md`. Phases 1 to 4 are done.
 
 - `backend/`: SQLite seeded from `data/` on startup (not `data/evals/`), with `list_claims`, `get_claim`, `get_policy_wording`, `get_instructions` and `health`; `start_claim`, `record_decision`, `pay_claim` (refused over the $1,000 limit), `sign_off`, `list_handlers`, `add_step` and `list_steps`
 - `agent/`: the UnderCover Agent, with the tools `get_claim`, `get_policy_wording`, `record_decision` and `pay_claim`. Its instructions are `backend/instructions.md`, read through the API, and it posts each step to the backend
-- `dashboard/`: one page that shows whether the backend is up
-- `e2e/`: one test of that page
+- `dashboard/`: the claims queue with each claim's status, and a page for each claim with its decision, story, items, documents, policy and customer history. Both refresh every 2 seconds
+- `e2e/`: a test that the queue lists every claim
 
 ## Running it
 
