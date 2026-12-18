@@ -1,0 +1,110 @@
+import pytest
+
+APPROVE = {"decision": "approve", "reason": "Covered.", "policy_section": "Section 3"}
+
+
+def decide(client, claim_id, payout, decision="approve"):
+    assert client.post(f"/api/claims/{claim_id}/start").status_code == 200
+    body = {**APPROVE, "decision": decision, "payout": payout}
+    return client.post(f"/api/claims/{claim_id}/decision", json=body)
+
+
+def status(client, claim_id):
+    return client.get(f"/api/claims/{claim_id}").json()["claim"]["status"]
+
+
+def test_approve_and_pay_under_limit(client):
+    assert decide(client, "CLM-1001", 420).json() == {"status": "in_progress"}
+    paid = client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
+    assert paid.json() == {"status": "decided"}
+    detail = client.get("/api/claims/CLM-1001").json()
+    assert detail["payment"]["amount"] == 420
+    assert detail["payment"]["signed_off_by"] is None
+    assert detail["decision"]["policy_section"] == "Section 3"
+    listed = client.get("/api/claims").json()[0]
+    assert (listed["status"], listed["decision"], listed["payout"]) == (
+        "decided",
+        "approve",
+        420,
+    )
+
+
+def test_approval_at_the_limit_can_be_paid(client):
+    decide(client, "CLM-1001", 1000)
+    paid = client.post("/api/claims/CLM-1001/payment", json={"amount": 1000})
+    assert paid.status_code == 200
+
+
+def test_payment_over_limit_is_blocked(client):
+    assert decide(client, "CLM-1003", 3750).json() == {"status": "awaiting_sign_off"}
+    paid = client.post("/api/claims/CLM-1003/payment", json={"amount": 3750})
+    assert paid.status_code == 403
+    detail = client.get("/api/claims/CLM-1003").json()
+    assert detail["payment"] is None
+    assert detail["claim"]["status"] == "awaiting_sign_off"
+
+
+def test_sign_off_pays(client):
+    decide(client, "CLM-1003", 3750)
+    signed = client.post("/api/claims/CLM-1003/sign-off", json={"handler_id": "HND-01"})
+    assert signed.json() == {"status": "decided"}
+    payment = client.get("/api/claims/CLM-1003").json()["payment"]
+    assert (payment["amount"], payment["signed_off_by"]) == (3750, "HND-01")
+
+
+def test_sign_off_needs_a_known_handler(client):
+    decide(client, "CLM-1003", 3750)
+    signed = client.post("/api/claims/CLM-1003/sign-off", json={"handler_id": "HND-99"})
+    assert signed.status_code == 403
+
+
+def test_sign_off_needs_a_claim_awaiting_it(client):
+    decide(client, "CLM-1001", 420)
+    signed = client.post("/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-01"})
+    assert signed.status_code == 409
+
+
+@pytest.mark.parametrize("decision", ["decline", "refer"])
+def test_decline_and_refer_are_decided_without_payment(client, decision):
+    assert decide(client, "CLM-1005", 243, decision).json() == {"status": "decided"}
+    detail = client.get("/api/claims/CLM-1005").json()
+    assert detail["decision"]["payout"] == 0
+    assert detail["payment"] is None
+    paid = client.post("/api/claims/CLM-1005/payment", json={"amount": 243})
+    assert paid.status_code == 409
+
+
+def test_payment_must_match_the_approval(client):
+    decide(client, "CLM-1001", 420)
+    paid = client.post("/api/claims/CLM-1001/payment", json={"amount": 500})
+    assert paid.status_code == 400
+
+
+def test_claim_is_paid_once(client):
+    decide(client, "CLM-1001", 420)
+    client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
+    again = client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
+    assert again.status_code == 409
+
+
+def test_decision_needs_a_claim_in_progress(client):
+    body = {**APPROVE, "payout": 10}
+    assert client.post("/api/claims/CLM-1001/decision", json=body).status_code == 409
+    client.post("/api/claims/CLM-1001/start")
+    assert client.post("/api/claims/CLM-1001/start").status_code == 409
+
+
+def test_handlers(client):
+    assert [h["handler_id"] for h in client.get("/api/handlers").json()] == [
+        "HND-01",
+        "HND-02",
+        "HND-03",
+    ]
+
+
+def test_steps(client):
+    client.post("/api/claims/CLM-1001/steps", json={"kind": "reply", "content": "Hi"})
+    steps = client.get("/api/claims/CLM-1001/steps").json()
+    assert [(s["kind"], s["content"]) for s in steps] == [("reply", "Hi")]
+    assert status(client, "CLM-1001") == "waiting"
+    assert client.get("/api/claims/CLM-9999/steps").status_code == 404

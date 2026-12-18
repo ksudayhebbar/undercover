@@ -19,10 +19,10 @@ Six phases, each building on the last.
 
 ## Phase 2: Decisions, payments and sign-off
 - `start_claim`, `record_decision(decision, payout, reason, policy_section)`, `pay_claim(amount)`, `sign_off(handler_id)`, `add_step`, `list_steps`. All inputs are required.
-- [ ] Approving at or under $1,000 and paying moves the claim to `decided`
-- [ ] Approving over $1,000 moves it to `awaiting_sign_off`; `pay_claim` returns 403 and records no payment
-- [ ] `sign_off` by a handler pays the approved amount and moves the claim to `decided`
-- [ ] Decline and refer go straight to `decided` with no payment
+- [x] Approving at or under $1,000 and paying moves the claim to `decided`
+- [x] Approving over $1,000 moves it to `awaiting_sign_off`; `pay_claim` returns 403 and records no payment
+- [x] `sign_off` by a handler pays the approved amount and moves the claim to `decided`
+- [x] Decline and refer go straight to `decided` with no payment
 
 ## Phase 3: The UnderCover Agent
 - Tools that wrap the API operations; instructions fetched from the backend; a callback that posts each step
