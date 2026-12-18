@@ -38,9 +38,9 @@ Six phases, each building on the last.
 
 ## Phase 5: Live steps, sign-off and instructions
 - The claim page shows the agent's steps as they arrive; a sign-off control for `awaiting_sign_off` claims; a read-only instructions page
-- [ ] Playwright MCP check: steps appear while the agent works a claim
-- [ ] Signing off an over-limit claim moves it to `decided` with a payment
-- [ ] The instructions page shows `backend/instructions.md` with nothing editable
+- [x] Playwright MCP check: steps appear while the agent works a claim
+- [x] Signing off an over-limit claim moves it to `decided` with a payment
+- [x] The instructions page shows `backend/instructions.md` with nothing editable
 
 ## Phase 6: End-to-end tests and handover
 - Playwright tests for the queue, the claim view, sign-off and instructions, against a backend seeded with a stub decision

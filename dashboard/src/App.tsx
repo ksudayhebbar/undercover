@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ClaimView } from "./ClaimView";
+import { Instructions } from "./Instructions";
 import { Queue } from "./Queue";
 
 function useHash(): string {
@@ -19,6 +20,7 @@ function useHash(): string {
 function Page({ hash }: Readonly<{ hash: string }>) {
   const claim = /^#\/claims\/([\w-]+)$/.exec(hash);
   if (claim?.[1]) return <ClaimView claimId={claim[1]} />;
+  if (hash === "#/instructions") return <Instructions />;
   return <Queue />;
 }
 
@@ -33,6 +35,7 @@ export function App() {
         <p className="tagline">Claims desk</p>
         <nav>
           <a href="#/">Queue</a>
+          <a href="#/instructions">Instructions</a>
         </nav>
       </header>
       <main>

@@ -214,3 +214,66 @@ dd {
 .verdict-refer {
   color: var(--cerulean);
 }
+
+.steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr;
+  gap: 0.5rem;
+  padding: 0.4rem 0;
+  overflow-wrap: anywhere;
+}
+
+.step + .step {
+  border-top: 1px solid var(--line);
+}
+
+.step-kind {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.step .mono,
+.step pre {
+  font-size: 0.85rem;
+}
+
+pre {
+  white-space: pre-wrap;
+  font-family: "JetBrains Mono", monospace;
+}
+
+.instructions {
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.sign-off {
+  background: var(--page);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+}
+
+button {
+  font: inherit;
+  background: var(--sea-green);
+  color: var(--midnight);
+  border: none;
+  border-radius: 999px;
+  padding: 0.35rem 1rem;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+select {
+  font: inherit;
+}

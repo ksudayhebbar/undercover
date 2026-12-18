@@ -52,3 +52,25 @@ it("says when the claim cannot load", async () => {
   render(<ClaimView claimId="CLM-9999" />);
   expect(await screen.findByText("Could not load CLM-9999.")).toBeDefined();
 });
+
+it("offers sign-off on an approval over the limit", async () => {
+  stubApi({
+    "/api/claims/CLM-1003": {
+      ...detail,
+      claim: {
+        ...detail.claim,
+        claim_id: "CLM-1003",
+        status: "awaiting_sign_off",
+      },
+      decision: { ...detail.decision, payout: 3750 },
+      payment: null,
+    },
+    "/api/handlers": [],
+    "/api/claims/CLM-1003/steps": [],
+  });
+  render(<ClaimView claimId="CLM-1003" />);
+  expect(
+    await screen.findByRole("button", { name: "Sign off and pay" }),
+  ).toBeDefined();
+  expect(screen.getByText("Waiting for sign-off")).toBeDefined();
+});

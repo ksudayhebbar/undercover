@@ -19,3 +19,10 @@ it("opens the queue, then a claim", async () => {
   });
   expect(await screen.findByText("Covered by trip delay.")).toBeDefined();
 });
+
+it("opens the instructions", async () => {
+  stubApi({ "/api/instructions": { text: "Be careful." } });
+  window.location.hash = "#/instructions";
+  render(<App />);
+  expect(await screen.findByText("Be careful.")).toBeDefined();
+});

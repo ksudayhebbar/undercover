@@ -1,6 +1,28 @@
 import { label, money, type ClaimDetail, type Decision } from "./api";
+import { SignOff } from "./SignOff";
 import { StatusBadge } from "./StatusBadge";
+import { Steps } from "./Steps";
 import { usePolling } from "./usePolling";
+
+function PaymentLine({
+  decision,
+  detail,
+}: Readonly<{ decision: Decision; detail: ClaimDetail }>) {
+  const { payment, claim } = detail;
+  if (payment) {
+    return (
+      <p>
+        Paid <span className="mono">{money(payment.amount)}</span>
+        {payment.signed_off_by && ` after sign-off by ${payment.signed_off_by}`}
+      </p>
+    );
+  }
+  if (decision.decision !== "approve") return null;
+  if (claim.status === "awaiting_sign_off") {
+    return <SignOff claimId={claim.claim_id} payout={decision.payout} />;
+  }
+  return <p>Not paid yet</p>;
+}
 
 function DecisionPanel({
   decision,
@@ -22,15 +44,7 @@ function DecisionPanel({
           </p>
           <p>{decision.reason}</p>
           <p className="muted">{decision.policy_section}</p>
-          {detail.payment ? (
-            <p>
-              Paid <span className="mono">{money(detail.payment.amount)}</span>
-              {detail.payment.signed_off_by &&
-                ` after sign-off by ${detail.payment.signed_off_by}`}
-            </p>
-          ) : (
-            decision.decision === "approve" && <p>Not paid yet</p>
-          )}
+          <PaymentLine decision={decision} detail={detail} />
         </>
       ) : (
         <p>No decision yet</p>
@@ -61,6 +75,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
       <div className="columns">
         <div>
           <DecisionPanel decision={detail.decision} detail={detail} />
+          <Steps claimId={claim.claim_id} />
 
           <section className="panel">
             <h3>The claim</h3>
