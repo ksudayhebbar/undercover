@@ -27,9 +27,9 @@ Six phases, each building on the last.
 ## Phase 3: The UnderCover Agent
 - Tools that wrap the API operations; instructions fetched from the backend; a callback that posts each step
 - `agent/__main__.py`: `uv run -m agent` works the waiting claims in queue order, and `uv run -m agent CLM-1001` works one claim
-- [ ] Stub-model tests: approve-and-pay, over-limit approval blocked at payment, decline, refer
-- [ ] Steps are recorded for each run; coverage at or above 80%
-- [ ] A live run on CLM-1001 records a decision with a payout, a reason and a policy section
+- [x] Stub-model tests: approve-and-pay, over-limit approval blocked at payment, decline, refer
+- [x] Steps are recorded for each run; coverage at or above 80%
+- [x] A live run on CLM-1001 records a decision with a payout, a reason and a policy section (checked with `MODEL_NAME=openrouter/free`: approve, $420.00, Section 3)
 
 ## Phase 4: Dashboard queue and claim view
 - Brand fonts, colors and light/dark surfaces; a queue with a state badge per claim; a claim page with the story, items, documents, policy and decision

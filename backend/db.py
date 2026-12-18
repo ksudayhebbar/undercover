@@ -56,7 +56,7 @@ def path() -> Path:
 
 def connect() -> sqlite3.Connection:
     """Open a connection that returns rows as dictionaries."""
-    conn = sqlite3.connect(path())
+    conn = sqlite3.connect(path(), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
 
