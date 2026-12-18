@@ -1,0 +1,71 @@
+import { expect, test, type APIRequestContext } from "@playwright/test";
+
+async function decide(
+  request: APIRequestContext,
+  claimId: string,
+  payout: number,
+) {
+  await request.post(`/api/claims/${claimId}/start`);
+  await request.post(`/api/claims/${claimId}/steps`, {
+    data: {
+      kind: "tool_call",
+      content: `get_claim {"claim_id": "${claimId}"}`,
+    },
+  });
+  await request.post(`/api/claims/${claimId}/decision`, {
+    data: {
+      decision: "approve",
+      payout,
+      reason: "A stub decision for the end-to-end tests.",
+      policy_section: "Section 3, Trip Delay",
+    },
+  });
+}
+
+test("a decided claim shows its decision, steps and payment", async ({
+  page,
+  request,
+}) => {
+  await decide(request, "CLM-1001", 420);
+  await request.post("/api/claims/CLM-1001/payment", { data: { amount: 420 } });
+
+  await page.goto("/");
+  await page.getByRole("link", { name: "CLM-1001" }).click();
+  await expect(
+    page.getByText("A stub decision for the end-to-end tests."),
+  ).toBeVisible();
+  await expect(page.getByText("Section 3, Trip Delay")).toBeVisible();
+  await expect(
+    page.getByText('get_claim {"claim_id": "CLM-1001"}'),
+  ).toBeVisible();
+  await expect(page.getByText("Paid $420.00")).toBeVisible();
+  await expect(page.getByText("Decided")).toBeVisible();
+});
+
+test("a handler signs off a payout over the limit", async ({
+  page,
+  request,
+}) => {
+  await decide(request, "CLM-1003", 3750);
+  const blocked = await request.post("/api/claims/CLM-1003/payment", {
+    data: { amount: 3750 },
+  });
+  expect(blocked.status()).toBe(403);
+
+  await page.goto("/#/claims/CLM-1003");
+  await expect(page.getByText("Waiting for sign-off")).toBeVisible();
+  await page.getByLabel("Handler").selectOption("HND-02");
+  await page.getByRole("button", { name: "Sign off and pay" }).click();
+  await expect(
+    page.getByText("Paid $3,750.00 after sign-off by HND-02"),
+  ).toBeVisible();
+});
+
+test("the instructions are read only", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Instructions" }).click();
+  await expect(page.getByText("# UnderCover Agent instructions")).toBeVisible();
+  await expect(
+    page.locator("main textarea, main input, main button"),
+  ).toHaveCount(0);
+});

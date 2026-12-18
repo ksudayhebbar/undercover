@@ -1,16 +1,17 @@
 # Status
 
-The pilot is being built to `docs/PLAN.md`. Phases 1 to 5 are done.
+The pilot is built, to `docs/PLAN.md`.
 
-- `backend/`: SQLite seeded from `data/` on startup (not `data/evals/`), with `list_claims`, `get_claim`, `get_policy_wording`, `get_instructions` and `health`; `start_claim`, `record_decision`, `pay_claim` (refused over the $1,000 limit), `sign_off`, `list_handlers`, `add_step` and `list_steps`
-- `agent/`: the UnderCover Agent, with the tools `get_claim`, `get_policy_wording`, `record_decision` and `pay_claim`. Its instructions are `backend/instructions.md`, read through the API, and it posts each step to the backend
-- `dashboard/`: the claims queue with each claim's status, and a page for each claim with its decision, story, items, documents, policy and customer history, the agent's steps as it works, and a sign-off form for payouts over $1,000. A read-only page shows the agent's instructions. Pages refresh every 2 seconds
-- `e2e/`: a test that the queue lists every claim
+- `backend/`: FastAPI on SQLite, seeded from `data/` on startup. `data/evals/` and `data/security/` stay out. Operations: `health`, `list_claims`, `get_claim`, `get_policy_wording`, `get_instructions`, `start_claim`, `record_decision`, `pay_claim`, `sign_off`, `list_handlers`, `add_step` and `list_steps`. `pay_claim` refuses a payout over the $1,000 limit (from `data/company.json`) with a 403; only `sign_off` by a handler pays it.
+- `agent/`: the UnderCover Agent, built with `create_agent`, with the tools `get_claim`, `get_policy_wording`, `record_decision` and `pay_claim`. Its instructions are `backend/instructions.md`, which it reads through `get_instructions`. It posts each step to the backend as it works.
+- `dashboard/`: the claims queue with each claim's status (waiting, in progress, waiting for sign-off, decided); a page for each claim with the decision, the agent's steps as it works, the sign-off form, the story, items, documents, policy and customer history; and a read-only page of the agent's instructions. Pages refresh every 2 seconds.
+- `e2e/`: Playwright tests of the queue, a decided claim, sign-off and the instructions, against a fresh backend on port 8100 and a dashboard on port 5180.
 
 ## Running it
 
-- `npm run dev` starts the backend on port 8000 and the dashboard on port 5173
-- The database is `backend/undercover.db`. Delete it, or start the backend with `UNDERCOVER_RESET=1`, to start again from `data/`
+- `npm run dev` starts the backend on port 8000 and the dashboard at http://localhost:5173
 - `uv run -m agent` works every waiting claim in queue order; `uv run -m agent CLM-1001` works one claim. The backend must be running
-- Set `MODEL_NAME=openrouter/free` in `.env` to use the free model
+- The agent uses `openai/gpt-6-luna` at low reasoning effort, or the model in `MODEL_NAME`, such as `openrouter/free`
+- The database is `backend/undercover.db`. To start again from `data/`, stop the backend and delete it, or start the backend with `UNDERCOVER_RESET=1`
+- A claim can be worked once: `start_claim` refuses a claim that is not waiting, so the agent stops with a 409
 - `npm run check` runs every check

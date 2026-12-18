@@ -44,5 +44,5 @@ Six phases, each building on the last.
 
 ## Phase 6: End-to-end tests and handover
 - Playwright tests for the queue, the claim view, sign-off and instructions, against a backend seeded with a stub decision
-- [ ] `npm run check` passes in full
-- [ ] `docs/STATUS.md` lists what's built and every command, including both agent commands
+- [x] `npm run check` passes in full
+- [x] `docs/STATUS.md` lists what's built and every command, including both agent commands
