@@ -1,5 +1,5 @@
 export type Status =
-  "waiting" | "in_progress" | "awaiting_sign_off" | "decided";
+  "waiting" | "in_progress" | "awaiting_sign_off" | "decided" | "needs_handler";
 export type DecisionKind = "approve" | "decline" | "refer";
 
 export interface ClaimSummary {
@@ -99,9 +99,21 @@ export const STATUS_LABELS: Record<Status, string> = {
   in_progress: "In progress",
   awaiting_sign_off: "Waiting for sign-off",
   decided: "Decided",
+  needs_handler: "Left for a handler",
 };
 
 export function label(value: string): string {
   const spaced = value.replaceAll("_", " ");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+export type TodoStatus = "to_do" | "in_progress" | "done" | "left_for_handler";
+
+export interface Run {
+  run_id: number;
+  cap: number;
+  summary: string | null;
+  started_at: string;
+  finished_at: string | null;
+  todos: { content: string; status: TodoStatus }[];
 }

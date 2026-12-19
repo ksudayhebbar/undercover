@@ -2,7 +2,7 @@ import { usePolling } from "./usePolling";
 
 export interface Step {
   id: number;
-  kind: "tool_call" | "tool_result" | "reply";
+  kind: "tool_call" | "tool_result" | "reply" | "read";
   content: string;
   created_at: string;
 }
@@ -11,6 +11,7 @@ const KIND_LABELS: Record<Step["kind"], string> = {
   tool_call: "Calls",
   tool_result: "Result",
   reply: "Says",
+  read: "Reads",
 };
 
 const PREVIEW_CHARS = 160;
@@ -38,10 +39,21 @@ function StepRow({ step }: Readonly<{ step: Step }>) {
 
 export function Steps({ claimId }: Readonly<{ claimId: string }>) {
   const { data: steps } = usePolling<Step[]>(`/api/claims/${claimId}/steps`);
+  const reads = (steps ?? []).filter((step) => step.kind === "read");
 
   return (
     <section className="panel">
       <h3>What the agent did</h3>
+      {reads.length > 0 && (
+        <>
+          <h4>Sections read</h4>
+          <ul className="reads">
+            {reads.map((step) => (
+              <li key={step.id}>{step.content}</li>
+            ))}
+          </ul>
+        </>
+      )}
       {!steps || steps.length === 0 ? (
         <p>The agent has not worked this claim yet.</p>
       ) : (

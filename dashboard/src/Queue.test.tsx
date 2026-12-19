@@ -19,6 +19,13 @@ it("lists the claims with their status and decision", async () => {
         decision: null,
         payout: null,
       },
+      {
+        ...summary,
+        claim_id: "CLM-1003",
+        status: "needs_handler",
+        decision: null,
+        payout: null,
+      },
     ],
   });
   render(<Queue />);
@@ -28,8 +35,9 @@ it("lists the claims with their status and decision", async () => {
   ).toBe("#/claims/CLM-1002");
   expect(screen.getByText("Decided")).toBeDefined();
   expect(screen.getByText("Waiting")).toBeDefined();
+  expect(screen.getByText("Left for a handler")).toBeDefined();
   expect(screen.getByText("Approve $420.00")).toBeDefined();
-  expect(screen.getAllByText("Trip delay")).toHaveLength(2);
+  expect(screen.getAllByText("Trip delay")).toHaveLength(3);
 });
 
 it("says when the queue cannot load", async () => {

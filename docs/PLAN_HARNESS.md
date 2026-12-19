@@ -31,7 +31,7 @@ Six phases, each building on the last.
 
 ## Phase 5: Dashboard
 - The queue page shows the current run's to-do list; the claim page lists the sections read; a badge for `needs_handler`
-- [ ] vitest for the to-do list and the sections; Playwright MCP check on both pages
+- [x] vitest for the to-do list and the sections; Playwright MCP check on both pages
 
 ## Phase 6: Live run, e2e and docs
 - [ ] After reseeding, `uv run -m agent --cap 5` on the default model works five claims; the to-do list fills in and is ticked off; 20 claims stay waiting

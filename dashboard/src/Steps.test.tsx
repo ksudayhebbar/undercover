@@ -23,7 +23,13 @@ it("shows each step the agent took", async () => {
         content: `get_claim: ${"x".repeat(300)}`,
         created_at: "",
       },
-      { id: 3, kind: "reply", content: "Approved, $420.00.", created_at: "" },
+      {
+        id: 3,
+        kind: "read",
+        content: "Claims manual 9. Repeat claims",
+        created_at: "",
+      },
+      { id: 4, kind: "reply", content: "Approved, $420.00.", created_at: "" },
     ],
   });
   render(<Steps claimId="CLM-1001" />);
@@ -32,6 +38,8 @@ it("shows each step the agent took", async () => {
   expect(screen.getByText("Calls")).toBeDefined();
   expect(screen.getByText("Result")).toBeDefined();
   expect(screen.getByText("Says")).toBeDefined();
+  expect(screen.getByText("Sections read")).toBeDefined();
+  expect(screen.getAllByText("Claims manual 9. Repeat claims")).toHaveLength(2);
 });
 
 it("says when the agent has not started", async () => {
