@@ -22,9 +22,10 @@ Six phases, each building on the last.
 
 ## Phase 3: The queue agent and claim subagents
 - `agent/queue.py` (todo tools, `list_waiting_claims`, `work_claim`, `check_missed`) and `agent/claim.py`; DeepSeek V4.1 Flash at low effort by default
-- [ ] Stub-model tests: cap of 2 leaves the rest waiting; a failing claim doesn't stop the run; a failed claim is retried; two failures give `needs_handler`; the missed-claim check finds a skipped claim
+- [x] Stub-model tests: cap of 2 leaves the rest waiting; a failing claim doesn't stop the run; a failed claim is retried; two failures give `needs_handler`; the missed-claim check finds a skipped claim
 
 ## Phase 4: Instructions
+- The two instruction files and `get_instructions` returning both were built in phase 3, which needed them
 - `get_instructions` returns both sets; the page shows both, read only
 - [ ] vitest and pytest cover both sets; a test checks no file under `data/evals/` is read
 

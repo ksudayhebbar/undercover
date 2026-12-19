@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from backend import db
 
-INSTRUCTIONS = Path(__file__).parent / "instructions.md"
+INSTRUCTIONS = Path(__file__).parent / "instructions"
 MAX_ATTEMPTS = 2
 DOCUMENTS = {"wording": "policy_wording.md", "manual": "claims_manual.md"}
 DOCUMENT_NAMES = {"wording": "Policy wording", "manual": "Claims manual"}
@@ -173,8 +173,12 @@ def read_section(claim_id: str, read: Read, conn: Db) -> dict[str, str]:
 
 @app.get("/api/instructions", operation_id="get_instructions")
 def get_instructions() -> dict[str, str]:
-    """Get the UnderCover Agent's instructions."""
-    return {"text": INSTRUCTIONS.read_text(encoding="utf-8")}
+    """Get the UnderCover Agent's instructions for running the queue and for
+    working a claim."""
+    return {
+        kind: (INSTRUCTIONS / f"{kind}.md").read_text(encoding="utf-8")
+        for kind in ("queue", "claim")
+    }
 
 
 def require_status(conn: sqlite3.Connection, claim_id: str, status: str) -> None:

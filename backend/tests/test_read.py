@@ -38,7 +38,9 @@ def test_unknown_claim(client):
 
 
 def test_instructions(client):
-    assert "UnderCover Agent" in client.get("/api/instructions").json()["text"]
+    found = client.get("/api/instructions").json()
+    assert found["queue"].startswith("# Running the queue")
+    assert found["claim"].startswith("# Working a claim")
 
 
 def test_seed_keeps_out_the_answer_key():

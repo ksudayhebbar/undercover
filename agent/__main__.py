@@ -1,15 +1,25 @@
-"""Work every waiting claim in queue order, or the claims named: uv run -m agent."""
+"""Run the UnderCover Agent: uv run -m agent [--cap N] [CLAIM_ID ...]."""
 
+import argparse
 import sys
-from uuid import uuid4
 
-from agent.main import run, waiting_claims
+from agent.main import call, model
+from agent.queue import run_queue, work_safely
 
 
-def main(claim_ids: list[str]) -> None:
-    for claim_id in claim_ids or waiting_claims():
-        print(f"Working {claim_id}", flush=True)
-        print(run(claim_id, f"{claim_id}-{uuid4().hex[:8]}"), flush=True)
+def main(args: list[str]) -> None:
+    parser = argparse.ArgumentParser(prog="uv run -m agent")
+    parser.add_argument("claim_ids", nargs="*", help="work only these claims")
+    parser.add_argument("--cap", type=int, help="the most claims the run may work")
+    options = parser.parse_args(args)
+    for claim_id in options.claim_ids:
+        result = work_safely(claim_id, model)
+        if result.endswith("back in the queue"):
+            print(result, flush=True)
+            result = work_safely(claim_id, model)
+        print(result, flush=True)
+    if not options.claim_ids:
+        run_queue(options.cap or len(call("GET", "/api/claims")))
 
 
 if __name__ == "__main__":
