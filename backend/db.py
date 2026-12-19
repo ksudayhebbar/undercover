@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS claims (
     claim_id TEXT PRIMARY KEY,
     position INTEGER NOT NULL,
     status TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
     data TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS records (
@@ -45,6 +46,20 @@ CREATE TABLE IF NOT EXISTS steps (
     kind TEXT NOT NULL,
     content TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS runs (
+    run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cap INTEGER NOT NULL,
+    summary TEXT,
+    started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    finished_at TEXT
+);
+CREATE TABLE IF NOT EXISTS todos (
+    run_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    status TEXT NOT NULL,
+    PRIMARY KEY (run_id, position)
 );
 """
 
@@ -89,7 +104,8 @@ def seed(conn: sqlite3.Connection) -> None:
     for position, claim in enumerate(load("claims.json")):
         claim.pop("status")
         conn.execute(
-            "INSERT INTO claims VALUES (?, ?, 'waiting', ?)",
+            "INSERT INTO claims (claim_id, position, status, data) "
+            "VALUES (?, ?, 'waiting', ?)",
             (claim["claim_id"], position, json.dumps(claim)),
         )
     plans = load("plans.json")

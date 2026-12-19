@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from backend import db
 
 INSTRUCTIONS = Path(__file__).parent / "instructions.md"
+MAX_ATTEMPTS = 2
 Db = Annotated[sqlite3.Connection, Depends(db.get_db)]
 
 
@@ -42,8 +43,25 @@ class SignOff(BaseModel):
 
 
 class Step(BaseModel):
-    kind: Literal["tool_call", "tool_result", "reply"]
+    kind: Literal["tool_call", "tool_result", "reply", "read"]
     content: str
+
+
+class NewRun(BaseModel):
+    cap: int = Field(ge=1)
+
+
+class Todo(BaseModel):
+    content: str
+    status: Literal["to_do", "in_progress", "done", "left_for_handler"]
+
+
+class Todos(BaseModel):
+    todos: list[Todo]
+
+
+class Finish(BaseModel):
+    summary: str
 
 
 def row(conn: sqlite3.Connection, sql: str, claim_id: str) -> dict[str, Any] | None:
@@ -141,10 +159,29 @@ def start_claim(claim_id: str, conn: Db) -> dict[str, str]:
     return {"status": "in_progress"}
 
 
+@app.post("/api/claims/{claim_id}/release", operation_id="release_claim")
+def release_claim(claim_id: str, conn: Db) -> dict[str, str]:
+    """Put a claim that failed in progress back in the queue, or leave it for a
+    handler once it has failed twice or already has a decision."""
+    require_status(conn, claim_id, "in_progress")
+    conn.execute(
+        "UPDATE claims SET attempts = attempts + 1 WHERE claim_id = ?", (claim_id,)
+    )
+    attempts = conn.execute(
+        "SELECT attempts FROM claims WHERE claim_id = ?", (claim_id,)
+    ).fetchone()[0]
+    decided = row(conn, "SELECT 1 FROM decisions WHERE claim_id = ?", claim_id)
+    status = "waiting" if attempts < MAX_ATTEMPTS and not decided else "needs_handler"
+    set_status(conn, claim_id, status)
+    return {"status": status}
+
+
 @app.post("/api/claims/{claim_id}/decision", operation_id="record_decision")
 def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, str]:
     """Record the decision on a claim in progress: approve, decline or refer."""
     require_status(conn, claim_id, "in_progress")
+    if row(conn, "SELECT 1 FROM decisions WHERE claim_id = ?", claim_id):
+        raise HTTPException(409, f"Claim {claim_id} already has a decision")
     payout = decision.payout if decision.decision == "approve" else 0
     conn.execute(
         "INSERT INTO decisions (claim_id, decision, payout, reason, policy_section) "
@@ -228,3 +265,54 @@ def list_steps(claim_id: str, conn: Db) -> list[dict[str, Any]]:
         (claim_id,),
     )
     return [dict(found) for found in rows]
+
+
+def find_run(conn: sqlite3.Connection, run_id: int) -> dict[str, Any]:
+    """Return a run, or raise a 404."""
+    found = conn.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+    if not found:
+        raise HTTPException(404, f"No run {run_id}")
+    return dict(found)
+
+
+@app.post("/api/runs", operation_id="start_run")
+def start_run(new_run: NewRun, conn: Db) -> dict[str, int]:
+    """Start a run of the agent over the queue, capped at a number of claims."""
+    cursor = conn.execute("INSERT INTO runs (cap) VALUES (?)", (new_run.cap,))
+    return {"run_id": cursor.lastrowid or 0}
+
+
+@app.put("/api/runs/{run_id}/todos", operation_id="set_todos")
+def set_todos(run_id: int, todos: Todos, conn: Db) -> dict[str, str]:
+    """Replace the to-do list of a run."""
+    find_run(conn, run_id)
+    conn.execute("DELETE FROM todos WHERE run_id = ?", (run_id,))
+    conn.executemany(
+        "INSERT INTO todos VALUES (?, ?, ?, ?)",
+        [(run_id, i, t.content, t.status) for i, t in enumerate(todos.todos)],
+    )
+    return {"status": "recorded"}
+
+
+@app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
+def finish_run(run_id: int, finish: Finish, conn: Db) -> dict[str, str]:
+    """Finish a run with a short summary for the handlers."""
+    find_run(conn, run_id)
+    conn.execute(
+        "UPDATE runs SET summary = ?, finished_at = CURRENT_TIMESTAMP WHERE run_id = ?",
+        (finish.summary, run_id),
+    )
+    return {"status": "finished"}
+
+
+@app.get("/api/runs/current", operation_id="get_current_run")
+def get_current_run(conn: Db) -> dict[str, Any] | None:
+    """Get the latest run with its to-do list, or null before the first run."""
+    found = conn.execute("SELECT run_id FROM runs ORDER BY run_id DESC").fetchone()
+    if not found:
+        return None
+    rows = conn.execute(
+        "SELECT content, status FROM todos WHERE run_id = ? ORDER BY position",
+        (found["run_id"],),
+    )
+    return {**find_run(conn, found["run_id"]), "todos": [dict(r) for r in rows]}

@@ -13,8 +13,8 @@ Six phases, each building on the last.
 
 ## Phase 1: Backend for runs, to-dos and recovery
 - Tables `runs` and `todos`; claim `attempts`; operations `start_run`, `set_todos`, `get_current_run`, `release_claim`
-- [ ] pytest: to-dos are stored and returned in order, with statuses to do, in progress, done and left for a handler
-- [ ] pytest: release puts a claim back to waiting, a second release gives `needs_handler`, and a decided claim can't be released or decided again
+- [x] pytest: to-dos are stored and returned in order, with statuses to do, in progress, done and left for a handler
+- [x] pytest: release puts a claim back to waiting, a second release gives `needs_handler`, and a decided claim can't be released or decided again
 
 ## Phase 2: Section lookups and the claims manual
 - `list_sections` and `read_section` for the wording and the manual, each read saved as a step
