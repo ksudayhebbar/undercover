@@ -1,11 +1,11 @@
 # Status
 
-The pilot is built, to `docs/PLAN.md`. The harness (`docs/PLAN_HARNESS.md`) is being built: phases 1 to 5 are done.
+The pilot is built, to `docs/PLAN.md`, and the agent's harness, to `docs/PLAN_HARNESS.md`.
 
 - `backend/`: FastAPI on SQLite, seeded from `data/` on startup. `data/evals/` and `data/security/` stay out. Operations: `health`, `list_claims`, `get_claim`, `list_sections`, `read_section`, `get_instructions`, `start_claim`, `record_decision`, `pay_claim`, `sign_off`, `list_handlers`, `add_step`, `list_steps`, `release_claim`, `start_run`, `set_todos`, `finish_run` and `get_current_run`. `read_section` returns one numbered section of the policy wording or the claims manual and records the read as a step on the claim. `release_claim` puts a failed claim back to waiting, or to `needs_handler` on its second failure or when it already has a decision; a claim can be decided only once. `pay_claim` refuses a payout over the $1,000 limit (from `data/company.json`) with a 403; only `sign_off` by a handler pays it.
 - `agent/`: the UnderCover Agent, built with `create_agent`. The queue agent (`agent/queue.py`) plans the run as a to-do list with `list_waiting_claims` and `write_todos`, hands each claim to a fresh claim agent with `work_claim`, checks for missed claims with `check_queue` and ends with `finish_run`. The cap is enforced in code. The claim agent (`agent/claim.py`) has `get_claim`, `list_sections`, `read_section`, `record_decision` and `pay_claim`, and posts each step to the claim. A claim that fails or is left in progress is released: back to waiting once, then `needs_handler`. Model calls are retried, backend errors go back to the model, and each claim has a step limit. Instructions are `backend/instructions/queue.md` and `claim.md`, read through `get_instructions`.
 - `dashboard/`: the queue page, with the current run's to-do list (to do, in progress, done, left for a handler) and the claims queue with each claim's status (waiting, in progress, waiting for sign-off, decided, left for a handler); a page for each claim with the decision, the sections of the wording and the manual the agent read, its steps as it works, the sign-off form, the story, items, documents, policy and customer history; and a read-only page of the agent's two sets of instructions, for running the queue and for working a claim. Pages refresh every 2 seconds.
-- `e2e/`: Playwright tests of the queue, a decided claim, sign-off and the instructions, against a fresh backend on port 8100 and a dashboard on port 5180.
+- `e2e/`: Playwright tests of the queue and the to-do list, a decided claim with the sections read, sign-off and the instructions, against a fresh backend on port 8100 and a dashboard on port 5180.
 
 ## Running it
 

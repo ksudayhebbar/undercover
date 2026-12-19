@@ -34,6 +34,6 @@ Six phases, each building on the last.
 - [x] vitest for the to-do list and the sections; Playwright MCP check on both pages
 
 ## Phase 6: Live run, e2e and docs
-- [ ] After reseeding, `uv run -m agent --cap 5` on the default model works five claims; the to-do list fills in and is ticked off; 20 claims stay waiting
-- [ ] e2e tests for the to-do list; `npm run check` green
-- [ ] `docs/SPEC.md` (manual no longer "Not for now"), `docs/TECH_STACK.md` and `docs/STATUS.md` updated
+- [x] After reseeding, `uv run -m agent --cap 5` on the default model works five claims; the to-do list fills in and is ticked off; 20 claims stay waiting (run on a freshly seeded scratch backend: CLM-1001 approve $420.00, CLM-1008 approve $2,240.00 and CLM-1011 approve $1,150.00 waiting for sign-off, CLM-1010 decline, and CLM-1018 left for a handler after its payment didn't match its recorded payout)
+- [x] e2e tests for the to-do list; `npm run check` green
+- [x] `docs/SPEC.md` (manual no longer "Not for now"), `docs/TECH_STACK.md` and `docs/STATUS.md` updated

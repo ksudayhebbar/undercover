@@ -158,8 +158,7 @@ def list_sections(document: Document) -> list[dict[str, str]]:
 
 @app.post("/api/claims/{claim_id}/reads", operation_id="read_section")
 def read_section(claim_id: str, read: Read, conn: Db) -> dict[str, str]:
-    """Read one section of the policy wording or the claims manual for a claim,
-    and record the read on the claim."""
+    """Read one section of the wording or the manual, recorded on the claim."""
     find_claim(conn, claim_id)
     found = sections(read.document).get(read.section)
     if not found:
@@ -173,8 +172,7 @@ def read_section(claim_id: str, read: Read, conn: Db) -> dict[str, str]:
 
 @app.get("/api/instructions", operation_id="get_instructions")
 def get_instructions() -> dict[str, str]:
-    """Get the UnderCover Agent's instructions for running the queue and for
-    working a claim."""
+    """Get the agent's instructions for running the queue and working a claim."""
     return {
         kind: (INSTRUCTIONS / f"{kind}.md").read_text(encoding="utf-8")
         for kind in ("queue", "claim")
@@ -202,8 +200,7 @@ def start_claim(claim_id: str, conn: Db) -> dict[str, str]:
 
 @app.post("/api/claims/{claim_id}/release", operation_id="release_claim")
 def release_claim(claim_id: str, conn: Db) -> dict[str, str]:
-    """Put a claim that failed in progress back in the queue, or leave it for a
-    handler once it has failed twice or already has a decision."""
+    """Put a failed claim back in the queue, or leave it for a handler."""
     require_status(conn, claim_id, "in_progress")
     conn.execute(
         "UPDATE claims SET attempts = attempts + 1 WHERE claim_id = ?", (claim_id,)
