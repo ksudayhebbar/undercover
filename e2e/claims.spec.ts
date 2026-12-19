@@ -64,7 +64,8 @@ test("a handler signs off a payout over the limit", async ({
 test("the instructions are read only", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Instructions" }).click();
-  await expect(page.getByText("# UnderCover Agent instructions")).toBeVisible();
+  await expect(page.getByText("# Running the queue")).toBeVisible();
+  await expect(page.getByText("# Working a claim")).toBeVisible();
   await expect(
     page.locator("main textarea, main input, main button"),
   ).toHaveCount(0);

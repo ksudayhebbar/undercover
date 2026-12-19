@@ -21,7 +21,7 @@ it("opens the queue, then a claim", async () => {
 });
 
 it("opens the instructions", async () => {
-  stubApi({ "/api/instructions": { text: "Be careful." } });
+  stubApi({ "/api/instructions": { queue: "Be careful.", claim: "Read it." } });
   window.location.hash = "#/instructions";
   render(<App />);
   expect(await screen.findByText("Be careful.")).toBeDefined();

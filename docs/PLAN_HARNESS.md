@@ -27,7 +27,7 @@ Six phases, each building on the last.
 ## Phase 4: Instructions
 - The two instruction files and `get_instructions` returning both were built in phase 3, which needed them
 - `get_instructions` returns both sets; the page shows both, read only
-- [ ] vitest and pytest cover both sets; a test checks no file under `data/evals/` is read
+- [x] vitest and pytest cover both sets; a test checks no file under `data/evals/` is read
 
 ## Phase 5: Dashboard
 - The queue page shows the current run's to-do list; the claim page lists the sections read; a badge for `needs_handler`

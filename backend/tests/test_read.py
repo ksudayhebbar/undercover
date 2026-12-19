@@ -41,12 +41,21 @@ def test_instructions(client):
     found = client.get("/api/instructions").json()
     assert found["queue"].startswith("# Running the queue")
     assert found["claim"].startswith("# Working a claim")
+    assert "list_sections" in found["claim"]
+    assert "work_claim" in found["queue"]
+
+
+def test_instructions_never_draw_on_the_answer_key():
+    for source in Path("backend/instructions").glob("*.md"):
+        assert "evals" not in source.read_text(), source
 
 
 def test_seed_keeps_out_the_answer_key():
     assert not any("evals" in name for name in db.SEED_FILES)
     for folder in ("backend", "agent"):
-        for source in Path(folder).glob("*.py"):
+        for source in Path(folder).rglob("*.py"):
+            if "tests" in source.parts:
+                continue
             assert "evals" not in source.read_text(), source
 
 
