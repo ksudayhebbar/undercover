@@ -37,11 +37,6 @@ def test_unknown_claim(client):
     assert client.get("/api/claims/CLM-9999").status_code == 404
 
 
-def test_policy_wording(client):
-    text = client.get("/api/policy-wording").json()["text"]
-    assert "## 10. How we work out your payment" in text
-
-
 def test_instructions(client):
     assert "UnderCover Agent" in client.get("/api/instructions").json()["text"]
 

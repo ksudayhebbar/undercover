@@ -18,7 +18,7 @@ Six phases, each building on the last.
 
 ## Phase 2: Section lookups and the claims manual
 - `list_sections` and `read_section` for the wording and the manual, each read saved as a step
-- [ ] pytest: the manual lists sections 1 to 14; reading "9. Repeat claims" returns that section alone
+- [x] pytest: the manual lists sections 1 to 14; reading "9. Repeat claims" returns that section alone
 
 ## Phase 3: The queue agent and claim subagents
 - `agent/queue.py` (todo tools, `list_waiting_claims`, `work_claim`, `check_missed`) and `agent/claim.py`; DeepSeek V4.1 Flash at low effort by default

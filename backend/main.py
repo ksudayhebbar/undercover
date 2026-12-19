@@ -15,6 +15,9 @@ from backend import db
 
 INSTRUCTIONS = Path(__file__).parent / "instructions.md"
 MAX_ATTEMPTS = 2
+DOCUMENTS = {"wording": "policy_wording.md", "manual": "claims_manual.md"}
+DOCUMENT_NAMES = {"wording": "Policy wording", "manual": "Claims manual"}
+Document = Literal["wording", "manual"]
 Db = Annotated[sqlite3.Connection, Depends(db.get_db)]
 
 
@@ -45,6 +48,11 @@ class SignOff(BaseModel):
 class Step(BaseModel):
     kind: Literal["tool_call", "tool_result", "reply", "read"]
     content: str
+
+
+class Read(BaseModel):
+    document: Document
+    section: str
 
 
 class NewRun(BaseModel):
@@ -128,10 +136,39 @@ def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
     }
 
 
-@app.get("/api/policy-wording", operation_id="get_policy_wording")
-def get_policy_wording() -> dict[str, str]:
-    """Get the policy wording that every decision follows."""
-    return {"text": (db.DATA / "policy_wording.md").read_text(encoding="utf-8")}
+def sections(document: Document) -> dict[str, dict[str, str]]:
+    """Split a document into its numbered sections, keyed by number."""
+    text = (db.DATA / DOCUMENTS[document]).read_text(encoding="utf-8")
+    found = {}
+    for part in text.split("\n## ")[1:]:
+        heading, _, body = part.partition("\n")
+        number, _, title = heading.partition(". ")
+        found[number] = {"section": number, "title": title, "text": body.strip()}
+    return found
+
+
+@app.get("/api/documents/{document}/sections", operation_id="list_sections")
+def list_sections(document: Document) -> list[dict[str, str]]:
+    """List the numbered sections of the policy wording or the claims manual."""
+    return [
+        {"section": s["section"], "title": s["title"]}
+        for s in sections(document).values()
+    ]
+
+
+@app.post("/api/claims/{claim_id}/reads", operation_id="read_section")
+def read_section(claim_id: str, read: Read, conn: Db) -> dict[str, str]:
+    """Read one section of the policy wording or the claims manual for a claim,
+    and record the read on the claim."""
+    find_claim(conn, claim_id)
+    found = sections(read.document).get(read.section)
+    if not found:
+        raise HTTPException(404, f"No section {read.section} in the {read.document}")
+    conn.execute(
+        "INSERT INTO steps (claim_id, kind, content) VALUES (?, 'read', ?)",
+        (claim_id, f"{DOCUMENT_NAMES[read.document]} {read.section}. {found['title']}"),
+    )
+    return found
 
 
 @app.get("/api/instructions", operation_id="get_instructions")

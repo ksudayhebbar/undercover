@@ -19,7 +19,8 @@ def call(name, **args):
 def script(claim_id, decision, payout, pay):
     replies = [
         call("get_claim", claim_id=claim_id),
-        call("get_policy_wording"),
+        call("list_sections", document="manual"),
+        call("read_section", claim_id=claim_id, document="wording", section="3"),
         call(
             "record_decision",
             claim_id=claim_id,
@@ -75,11 +76,24 @@ def test_steps_are_recorded(api):
     main.run("CLM-1001", "t1", script("CLM-1001", "approve", 420.0, pay=True))
     steps = api.get("/api/claims/CLM-1001/steps").json()
     assert [s["kind"] for s in steps] == [
-        *["tool_call", "tool_result"] * 4,
+        *["tool_call", "tool_result"] * 2,
+        "tool_call",
+        "read",
+        "tool_result",
+        *["tool_call", "tool_result"] * 2,
         "reply",
     ]
     assert steps[0]["content"] == 'get_claim {"claim_id": "CLM-1001"}'
-    assert steps[3]["content"].startswith("get_policy_wording: # UnderCover")
+    assert "9. Repeat claims" in steps[3]["content"]
+    assert steps[5]["content"] == "Policy wording 3. Trip Delay"
+    assert steps[6]["content"].startswith("read_section: 3. Trip Delay")
+
+
+def test_an_unknown_section_is_refused(api):
+    found = main.read_section.invoke(
+        {"claim_id": "CLM-1001", "document": "manual", "section": "99"}
+    )
+    assert found.startswith("Refused (404)")
 
 
 def test_instructions_come_from_the_backend(api, monkeypatch):

@@ -49,9 +49,25 @@ def get_claim(claim_id: str) -> str:
 
 
 @tool
-def get_policy_wording() -> str:
-    """Get the policy wording that every decision follows."""
-    return call("GET", "/api/policy-wording")["text"]
+def list_sections(document: Literal["wording", "manual"]) -> str:
+    """List the numbered sections of the policy wording or the claims manual."""
+    found = call("GET", f"/api/documents/{document}/sections")
+    return "\n".join(f"{s['section']}. {s['title']}" for s in found)
+
+
+@tool
+def read_section(
+    claim_id: str, document: Literal["wording", "manual"], section: str
+) -> str:
+    """Read one numbered section, such as "9", of the policy wording or the claims
+    manual for a claim."""
+    body = {"document": document, "section": section}
+    with backend() as client:
+        response = client.post(f"/api/claims/{claim_id}/reads", json=body)
+    if response.is_error:
+        return f"Refused ({response.status_code}): {response.json()['detail']}"
+    found = response.json()
+    return f"{found['section']}. {found['title']}\n\n{found['text']}"
 
 
 @tool
@@ -79,7 +95,7 @@ def pay_claim(claim_id: str, amount: float) -> str:
     return attempt("POST", f"/api/claims/{claim_id}/payment", {"amount": amount})
 
 
-TOOLS = [get_claim, get_policy_wording, record_decision, pay_claim]
+TOOLS = [get_claim, list_sections, read_section, record_decision, pay_claim]
 
 
 def model() -> ChatOpenAI:
