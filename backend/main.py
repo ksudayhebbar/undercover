@@ -11,7 +11,7 @@ from typing import Annotated, Any, Literal
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from backend import db
+from backend import db, payout
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
 MAX_ATTEMPTS = 2
@@ -190,6 +190,13 @@ def set_status(conn: sqlite3.Connection, claim_id: str, status: str) -> None:
     conn.execute("UPDATE claims SET status = ? WHERE claim_id = ?", (status, claim_id))
 
 
+@app.post("/api/claims/{claim_id}/payout", operation_id="work_out_payout")
+def work_out_payout(claim_id: str, loss: payout.Loss, conn: Db) -> payout.Payout:
+    """Work out the payout on a claim with the payout rules, step by step."""
+    policy = db.record(conn, "policy", find_claim(conn, claim_id)["policy_id"])
+    return payout.work_out_payout(policy, loss, db.approval_limit(conn))
+
+
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
 def start_claim(claim_id: str, conn: Db) -> dict[str, str]:
     """Mark a waiting claim as in progress."""
@@ -220,15 +227,15 @@ def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, st
     require_status(conn, claim_id, "in_progress")
     if row(conn, "SELECT 1 FROM decisions WHERE claim_id = ?", claim_id):
         raise HTTPException(409, f"Claim {claim_id} already has a decision")
-    payout = decision.payout if decision.decision == "approve" else 0
+    amount = decision.payout if decision.decision == "approve" else 0
     conn.execute(
         "INSERT INTO decisions (claim_id, decision, payout, reason, policy_section) "
         "VALUES (?, ?, ?, ?, ?)",
-        (claim_id, decision.decision, payout, decision.reason, decision.policy_section),
+        (claim_id, decision.decision, amount, decision.reason, decision.policy_section),
     )
     if decision.decision != "approve":
         status = "decided"
-    elif payout > db.approval_limit(conn):
+    elif amount > db.approval_limit(conn):
         status = "awaiting_sign_off"
     else:
         status = "in_progress"
@@ -247,14 +254,14 @@ def approved_payout(conn: sqlite3.Connection, claim_id: str) -> float:
 @app.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
 def pay_claim(claim_id: str, payment: Payment, conn: Db) -> dict[str, str]:
     """Pay the approved payout on a claim; payouts over the limit need sign-off."""
-    payout = approved_payout(conn, claim_id)
-    if payment.amount != payout:
-        raise HTTPException(400, f"The approved payout is {payout:.2f}")
-    if payout > db.approval_limit(conn):
+    approved = approved_payout(conn, claim_id)
+    if payment.amount != approved:
+        raise HTTPException(400, f"The approved payout is {approved:.2f}")
+    if approved > db.approval_limit(conn):
         raise HTTPException(403, "This payout is over the limit and needs sign-off")
     require_status(conn, claim_id, "in_progress")
     conn.execute(
-        "INSERT INTO payments (claim_id, amount) VALUES (?, ?)", (claim_id, payout)
+        "INSERT INTO payments (claim_id, amount) VALUES (?, ?)", (claim_id, approved)
     )
     set_status(conn, claim_id, "decided")
     return {"status": "decided"}

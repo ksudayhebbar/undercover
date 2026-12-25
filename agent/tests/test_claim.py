@@ -1,8 +1,14 @@
+import json
+from contextlib import nullcontext
+from unittest.mock import MagicMock
+
 from langchain_core.messages import AIMessage
 
 from agent import claim, main
+from agent import tracing as agent_tracing
 from agent.queue import work_safely
 from agent.tests.conftest import BrokenModel, call, decide, factory, replies
+from agent.tracing import tracing
 
 
 def detail(api, claim_id):
@@ -118,3 +124,48 @@ def test_model_name(monkeypatch):
     )
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
     assert main.model().model_name == "openrouter/free"
+
+
+def test_the_payout_tool_applies_the_rules(api):
+    found = claim.calculate_payout.invoke(
+        {
+            "claim_id": "CLM-1001",
+            "benefit": "trip_delay",
+            "lines": [
+                {"description": "Hotel", "amount": 900, "kind": "hotel", "nights": 1}
+            ],
+        }
+    )
+    assert json.loads(found)["payout"] == 350
+
+
+def test_a_claim_is_worked_with_the_payout_tool(api):
+    lines = [{"description": "Hotel", "amount": 420, "kind": "expense"}]
+    script = list(decide("CLM-1001").messages)
+    payout = call(
+        "calculate_payout", claim_id="CLM-1001", benefit="trip_delay", lines=lines
+    )
+    work_safely("CLM-1001", factory(replies(payout, *script)))
+    steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
+    assert '"payout": 420.0' in steps[1]
+
+
+def test_tracing_is_off_without_keys(monkeypatch):
+    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+    with tracing("CLM-1001-test") as callbacks:
+        assert callbacks == []
+
+
+def test_a_claim_is_traced_in_the_session_of_its_thread(monkeypatch):
+    seen = []
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "test")
+    monkeypatch.setattr(agent_tracing, "CallbackHandler", lambda: "handler")
+    monkeypatch.setattr(
+        agent_tracing,
+        "propagate_attributes",
+        lambda **kwargs: seen.append(kwargs["session_id"]) or nullcontext(),
+    )
+    monkeypatch.setattr(agent_tracing, "Langfuse", MagicMock())
+    with tracing("CLM-1001-test") as callbacks:
+        assert callbacks == ["handler"]
+    assert seen == ["CLM-1001-test"]

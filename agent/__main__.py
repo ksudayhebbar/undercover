@@ -3,6 +3,8 @@
 import argparse
 import sys
 
+from dotenv import load_dotenv
+
 from agent.main import call, model
 from agent.queue import run_queue, work_safely
 
@@ -23,4 +25,5 @@ def main(args: list[str]) -> None:
 
 
 if __name__ == "__main__":
+    load_dotenv(override=True)
     main(sys.argv[1:])
