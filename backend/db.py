@@ -1,86 +1,157 @@
-"""The SQLite store, seeded from the business data in data/."""
+"""The store, on Supabase when DATABASE_URL is set and SQLite otherwise, seeded from
+the business data in data/."""
 
 import json
 import os
-import sqlite3
 from collections.abc import Generator
+from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Column,
+    Connection,
+    DateTime,
+    Engine,
+    Integer,
+    MetaData,
+    Numeric,
+    Table,
+    Text,
+    TypeDecorator,
+    create_engine,
+    func,
+    insert,
+    select,
+    text,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 SEED_FILES = ["claims.json", "policies.json", "customers.json", "plans.json"]
 SEED_FILES += ["handlers.json", "company.json"]
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS claims (
-    claim_id TEXT PRIMARY KEY,
-    position INTEGER NOT NULL,
-    status TEXT NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    data TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS records (
-    kind TEXT NOT NULL,
-    id TEXT NOT NULL,
-    data TEXT NOT NULL,
-    PRIMARY KEY (kind, id)
-);
-CREATE TABLE IF NOT EXISTS decisions (
-    claim_id TEXT PRIMARY KEY,
-    decision TEXT NOT NULL,
-    payout REAL NOT NULL,
-    reason TEXT NOT NULL,
-    policy_section TEXT NOT NULL,
-    decided_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS payments (
-    claim_id TEXT PRIMARY KEY,
-    amount REAL NOT NULL,
-    signed_off_by TEXT,
-    paid_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS steps (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    claim_id TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    content TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS runs (
-    run_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    cap INTEGER NOT NULL,
-    summary TEXT,
-    started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    finished_at TEXT
-);
-CREATE TABLE IF NOT EXISTS todos (
-    run_id INTEGER NOT NULL,
-    position INTEGER NOT NULL,
-    content TEXT NOT NULL,
-    status TEXT NOT NULL,
-    PRIMARY KEY (run_id, position)
-);
-"""
+SCHEMA = "undercover"
+POOL_SIZE = 3
 
 
-def path() -> Path:
-    """Return the database file, from UNDERCOVER_DB or the default."""
-    return Path(os.getenv("UNDERCOVER_DB", str(ROOT / "backend" / "undercover.db")))
+class UtcTime(TypeDecorator[datetime]):
+    """A time in UTC, which SQLite would return with no timezone."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_result_value(self, value: datetime | None, dialect: Any) -> Any:
+        return value and value.replace(tzinfo=value.tzinfo or UTC).astimezone(UTC)
 
 
-def connect() -> sqlite3.Connection:
-    """Open a connection that returns rows as dictionaries."""
-    conn = sqlite3.connect(path(), check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
+def now() -> datetime:
+    return datetime.now(UTC)
 
 
-def get_db() -> Generator[sqlite3.Connection]:
+def money(name: str) -> Column[Any]:
+    return Column(name, Numeric(12, 2, asdecimal=False), nullable=False)
+
+
+def created(name: str) -> Column[Any]:
+    return Column(name, UtcTime, nullable=False, default=now)
+
+
+metadata = MetaData()
+claims = Table(
+    "claims",
+    metadata,
+    Column("claim_id", Text, primary_key=True),
+    Column("position", Integer, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("attempts", Integer, nullable=False, default=0),
+    Column("data", JSON, nullable=False),
+)
+records = Table(
+    "records",
+    metadata,
+    Column("kind", Text, primary_key=True),
+    Column("id", Text, primary_key=True),
+    Column("data", JSON, nullable=False),
+)
+decisions = Table(
+    "decisions",
+    metadata,
+    Column("claim_id", Text, primary_key=True),
+    Column("decision", Text, nullable=False),
+    money("payout"),
+    Column("reason", Text, nullable=False),
+    Column("policy_section", Text, nullable=False),
+    created("decided_at"),
+)
+payments = Table(
+    "payments",
+    metadata,
+    Column("claim_id", Text, primary_key=True),
+    money("amount"),
+    Column("signed_off_by", Text),
+    created("paid_at"),
+)
+steps = Table(
+    "steps",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("claim_id", Text, nullable=False, index=True),
+    Column("kind", Text, nullable=False),
+    Column("content", Text, nullable=False),
+    created("created_at"),
+)
+runs = Table(
+    "runs",
+    metadata,
+    Column("run_id", Integer, primary_key=True),
+    Column("cap", Integer, nullable=False),
+    Column("summary", Text),
+    created("started_at"),
+    Column("finished_at", UtcTime),
+)
+todos = Table(
+    "todos",
+    metadata,
+    Column("run_id", Integer, primary_key=True),
+    Column("position", Integer, primary_key=True),
+    Column("content", Text, nullable=False),
+    Column("status", Text, nullable=False),
+)
+
+
+def url() -> str:
+    """Return the database's URL: DATABASE_URL, or the SQLite file in UNDERCOVER_DB."""
+    if postgres := os.getenv("DATABASE_URL"):
+        return "postgresql+psycopg://" + postgres.partition("://")[2]
+    path = os.getenv("UNDERCOVER_DB", str(ROOT / "backend" / "undercover.db"))
+    return f"sqlite:///{path}"
+
+
+@lru_cache(maxsize=1)
+def engine_for(database: str) -> Engine:
+    """Return the engine for a database. Postgres keeps our tables in their own schema
+    and shares its few connections with the agent."""
+    if database.startswith("sqlite"):
+        return create_engine(database)
+    return create_engine(
+        database,
+        pool_size=POOL_SIZE,
+        max_overflow=0,
+        pool_pre_ping=True,
+        connect_args={"options": f"-c search_path={SCHEMA}"},
+    )
+
+
+def engine() -> Engine:
+    return engine_for(url())
+
+
+def get_db() -> Generator[Connection]:
     """Yield a connection for one request and commit it afterwards."""
-    with connect() as conn:
+    with engine().begin() as conn:
         yield conn
-    conn.close()
 
 
 def load(name: str) -> Any:
@@ -89,27 +160,37 @@ def load(name: str) -> Any:
 
 
 def init(reset: bool) -> None:
-    """Create the tables and seed them from data/ when the store is empty."""
-    if reset:
-        path().unlink(missing_ok=True)
-    with connect() as conn:
-        conn.executescript(SCHEMA)
-        if conn.execute("SELECT COUNT(*) FROM claims").fetchone()[0] == 0:
+    """Create the tables and seed them from data/ when the store is empty. A reset
+    clears everything first, the agent's saved progress included."""
+    with engine().begin() as conn:
+        if conn.dialect.name == "postgresql":
+            if reset:
+                conn.execute(text(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE"))
+            conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
+        elif reset:
+            metadata.drop_all(conn)
+        metadata.create_all(conn)
+        if not conn.scalar(select(func.count()).select_from(claims)):
             seed(conn)
-    conn.close()
 
 
-def seed(conn: sqlite3.Connection) -> None:
+def seed(conn: Connection) -> None:
     """Load the claims queue and the records behind it."""
-    for position, claim in enumerate(load("claims.json")):
-        claim.pop("status")
-        conn.execute(
-            "INSERT INTO claims (claim_id, position, status, data) "
-            "VALUES (?, ?, 'waiting', ?)",
-            (claim["claim_id"], position, json.dumps(claim)),
-        )
+    queue = [{**claim, "status": "waiting"} for claim in load("claims.json")]
+    conn.execute(
+        insert(claims),
+        [
+            {
+                "claim_id": claim["claim_id"],
+                "position": position,
+                "status": claim.pop("status"),
+                "data": claim,
+            }
+            for position, claim in enumerate(queue)
+        ],
+    )
     plans = load("plans.json")
-    records = [
+    found = [
         *(("policy", p["policy_id"], p) for p in load("policies.json")),
         *(("customer", c["customer_id"], c) for c in load("customers.json")),
         *(("plan", p["plan"], p) for p in plans["plans"]),
@@ -117,20 +198,29 @@ def seed(conn: sqlite3.Connection) -> None:
         *(("handler", h["handler_id"], h) for h in load("handlers.json")),
         ("company", "company", load("company.json")),
     ]
-    conn.executemany(
-        "INSERT INTO records VALUES (?, ?, ?)",
-        [(kind, id_, json.dumps(data)) for kind, id_, data in records],
+    conn.execute(
+        insert(records),
+        [{"kind": kind, "id": id_, "data": data} for kind, id_, data in found],
     )
 
 
-def record(conn: sqlite3.Connection, kind: str, id_: str) -> Any:
+def record(conn: Connection, kind: str, id_: str) -> Any:
     """Return one stored record, or None."""
-    row = conn.execute(
-        "SELECT data FROM records WHERE kind = ? AND id = ?", (kind, id_)
-    ).fetchone()
-    return json.loads(row["data"]) if row else None
+    return conn.scalar(
+        select(records.c.data).where(records.c.kind == kind, records.c.id == id_)
+    )
 
 
-def approval_limit(conn: sqlite3.Connection) -> float:
+def records_of(conn: Connection, kind: str) -> dict[str, Any]:
+    """Return every stored record of a kind, by id."""
+    found = conn.execute(
+        select(records.c.id, records.c.data)
+        .where(records.c.kind == kind)
+        .order_by(records.c.id)
+    )
+    return {row.id: row.data for row in found}
+
+
+def approval_limit(conn: Connection) -> float:
     """Return the payout over which a handler must sign off."""
     return record(conn, "company", "company")["payout_approval_limit"]

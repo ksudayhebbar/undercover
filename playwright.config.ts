@@ -11,7 +11,11 @@ export default defineConfig({
     {
       command: "uv run -m uvicorn backend.main:app --port 8100",
       url: `${BACKEND_URL}/api/health`,
-      env: { UNDERCOVER_DB: "e2e/e2e.db", UNDERCOVER_RESET: "1" },
+      env: {
+        DATABASE_URL: "",
+        UNDERCOVER_DB: "e2e/e2e.db",
+        UNDERCOVER_RESET: "1",
+      },
       reuseExistingServer: false,
     },
     {

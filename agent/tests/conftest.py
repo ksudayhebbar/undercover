@@ -11,6 +11,7 @@ from backend.main import app
 def api(tmp_path, monkeypatch) -> TestClient:
     """Point the agent at a backend seeded fresh in a temporary database."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "test.db"))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setattr(main, "backend", lambda: TestClient(app))
     monkeypatch.setattr(main, "RETRY_DELAY", 0)
     with TestClient(app) as client:

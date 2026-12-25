@@ -39,9 +39,9 @@ Six phases, each building on the last. The payout rules and the tracing come fir
 
 - SQLAlchemy Core in `backend/db.py`, each query written once for SQLite and Postgres; `search_path` set to `undercover` on the connection
 - `npm run seed`, and `npm run dev` passes `.env` to the backend
-- [ ] The existing backend tests pass on SQLite with no network
-- [ ] `npm run seed` twice in a row leaves 25 waiting claims on Supabase, seen through the MCP server
-- [ ] The `lab` schema's tables are unchanged
+- [x] The existing backend tests pass on SQLite with no network
+- [x] `npm run seed` twice in a row leaves 25 waiting claims on Supabase, seen through the MCP server
+- [x] The `lab` schema's tables are unchanged
 
 ## Phase 3: The claim agent as a graph
 

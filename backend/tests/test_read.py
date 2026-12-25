@@ -1,6 +1,9 @@
 import json
 from pathlib import Path
 
+from sqlalchemy import update
+from sqlalchemy.pool import QueuePool
+
 from backend import db
 
 
@@ -60,8 +63,16 @@ def test_seed_keeps_out_the_answer_key():
 
 
 def test_reset_reseeds(client, monkeypatch):
-    with db.connect() as conn:
-        conn.execute("UPDATE claims SET status = 'decided'")
-    conn.close()
+    with db.engine().begin() as conn:
+        conn.execute(update(db.claims).values(status="decided"))
     db.init(reset=True)
     assert {c["status"] for c in client.get("/api/claims").json()} == {"waiting"}
+
+
+def test_database_url_selects_postgres(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/postgres")
+    assert db.url() == "postgresql+psycopg://user:pass@host:5432/postgres"
+    engine = db.engine_for.__wrapped__(db.url())
+    assert engine.dialect.name == "postgresql"
+    assert isinstance(engine.pool, QueuePool)
+    assert engine.pool.size() == 3

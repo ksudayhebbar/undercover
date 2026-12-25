@@ -10,5 +10,6 @@ from backend.main import app
 def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
     """A client for a backend seeded fresh in a temporary database."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "test.db"))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     with TestClient(app) as test_client:
         yield test_client
