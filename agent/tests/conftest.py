@@ -1,14 +1,18 @@
 from collections.abc import Iterator
 from contextlib import nullcontext
+from typing import Any
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent import claim, main, progress
-from backend import main as backend
+from agent import claim, dispatcher, main, progress
+from agent.harness import work_claim
+from backend import agent_service
 from backend.main import app
 
 
@@ -28,7 +32,8 @@ def api(tmp_path, monkeypatch, saver) -> Iterator[TestClient]:
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setattr(main, "RETRY_DELAY", 0)
     monkeypatch.setattr(claim, "RETRY_DELAY", 0)
-    monkeypatch.setattr(backend, "call_agent", lambda _: None)
+    monkeypatch.setattr(agent_service, "resume", lambda _: None)
+    monkeypatch.setattr(dispatcher, "RETRY_WAIT", 0)
     with TestClient(app) as client:
         monkeypatch.setattr(main, "backend", lambda: client)
         yield client
@@ -63,17 +68,53 @@ class StoppingModel(StubModel):
             raise KeyboardInterrupt from None
 
 
+USAGE = {"prompt_tokens": 100, "completion_tokens": 10, "cost": 0.001}
+
+
 def call(name, **args):
-    return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": name}])
+    """A model reply that calls a tool, with the usage OpenRouter reports."""
+    calls = [{"name": name, "args": args, "id": name}]
+    return AIMessage(
+        content="", tool_calls=calls, response_metadata={"token_usage": USAGE}
+    )
 
 
 def replies(*messages):
     return StubModel(messages=iter(messages))
 
 
+class ClaimModel(StubModel):
+    """A stub model for many claims at once. It finds the claim in the conversation and
+    gives the next reply of its script. An exception in a script is raised once."""
+
+    # Any, so that pydantic keeps the lists themselves and a raised error is gone
+    scripts: Any = None
+
+    def _generate(self, messages, *args, **kwargs):
+        claim_id = messages[1].text.split()[-1].strip(".")
+        script = self.scripts.get(claim_id) or script_for(claim_id)
+        made = sum(isinstance(message, AIMessage) for message in messages)
+        reply = script[made]
+        if isinstance(reply, BaseException):
+            script.pop(made)
+            raise reply
+        reply = reply.model_copy(update={"id": str(uuid4())})
+        return ChatResult(generations=[ChatGeneration(message=reply)])
+
+
+def swarm(**scripts):
+    """Make a factory of stub models, with a script for some claims by number."""
+    found = {f"CLM-{number[1:]}": script for number, script in scripts.items()}
+    return lambda: ClaimModel(messages=iter([]), scripts=found)
+
+
 def decide(claim_id, decision="approve", payout=420.0):
     """Script a claim agent that works one claim to a decision."""
-    script = [
+    return replies(*script_for(claim_id, decision, payout))
+
+
+def script_for(claim_id, decision="approve", payout=420.0) -> list[Any]:
+    return [
         call("get_claim", claim_id=claim_id),
         call("list_sections", document="manual"),
         call("read_section", claim_id=claim_id, document="wording", section="3"),
@@ -86,7 +127,11 @@ def decide(claim_id, decision="approve", payout=420.0):
             policy_section="Section 3, Trip Delay",
         ),
     ]
-    return replies(*script)
+
+
+def work_alone(claim_id, make_model):
+    """Work one claim in no run."""
+    return work_claim(claim_id, None, make_model)
 
 
 def factory(*models):

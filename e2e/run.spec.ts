@@ -1,0 +1,97 @@
+import { expect, test, type APIRequestContext } from "@playwright/test";
+
+const NEW = { agents: 5, model: "stub", effort: null };
+
+async function reached(request: APIRequestContext, call: string) {
+  await expect(async () => {
+    const calls = await request.get("http://127.0.0.1:8003");
+    expect(await calls.json()).toContain(call);
+  }).toPass();
+}
+
+async function create(request: APIRequestContext, path: string, data: object) {
+  const created = await request.post(path, { data });
+  const { run_id } = (await created.json()) as { run_id: number };
+  return run_id;
+}
+
+async function decline(
+  request: APIRequestContext,
+  claimId: string,
+  runId: number,
+) {
+  await request.post(`/api/claims/${claimId}/start`);
+  await request.post(`/api/claims/${claimId}/work`, {
+    data: {
+      run_id: runId,
+      input_tokens: 100,
+      output_tokens: 10,
+      cost: 0.05,
+      seconds: 20,
+      steps: [],
+    },
+  });
+  await request.post(`/api/claims/${claimId}/decision`, {
+    data: {
+      decision: "decline",
+      payout: 0,
+      reason: "A stub decision for the end-to-end tests.",
+      policy_section: "Section 8, General Exclusions",
+    },
+  });
+}
+
+test("a dispatch started on the dashboard reaches the agent", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Claim agents at once").fill("7");
+  await page.getByRole("button", { name: "Start a dispatch" }).click();
+  await expect(page.getByText("The agent has it.")).toBeVisible();
+  await reached(request, '/dispatches {"agents":7}');
+
+  const runId = await create(request, "/api/dispatches", NEW);
+  const heading = page.getByRole("heading", { name: `Run ${String(runId)}` });
+  await expect(heading).toContainText("running");
+  await decline(request, "CLM-1010", runId);
+  await request.post(`/api/runs/${String(runId)}/finish`);
+  await expect(heading).toContainText("finished");
+  await expect(page.getByText("1 declined")).toBeVisible();
+  await expect(page.getByText("$0.0500")).toBeVisible();
+});
+
+test("an evaluation started on the dashboard is scored", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/#/scoreboard");
+  await page.getByRole("combobox").selectOption("held_out");
+  await page.getByLabel("Only the five tiny claims").check();
+  await page.getByLabel("Claim agents at once").fill("5");
+  await page.getByRole("button", { name: "Start an evaluation" }).click();
+  await reached(
+    request,
+    '/evaluations {"claim_set":"held_out","tiny":true,"agents":5}',
+  );
+
+  const body = { ...NEW, claim_set: "evaluation", tiny: false };
+  const runId = await create(request, "/api/evaluations", body);
+  const claimId = `EV${String(runId)}-1001`;
+  await decline(request, claimId, runId);
+  await request.post(`/api/runs/${String(runId)}/finish`);
+  await expect(page.getByText("$0.0020")).toBeVisible();
+  await page.getByRole("link", { name: String(runId), exact: true }).click();
+  const row = page.getByRole("row").filter({ hasText: claimId });
+  await expect(row).toContainText("Approve $420.00");
+  await expect(row).toContainText("Decline $0.00");
+  await expect(row).toContainText("Wrong decision");
+  await expect(row).toContainText("$1,500.00");
+  await page.getByRole("link", { name: claimId }).click();
+  await expect(
+    page.getByText("A stub decision for the end-to-end tests."),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Queue" }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(25);
+});

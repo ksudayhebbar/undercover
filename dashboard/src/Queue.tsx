@@ -1,6 +1,6 @@
 import { label, money, type ClaimSummary } from "./api";
+import { RunPanel } from "./RunPanel";
 import { StatusBadge } from "./StatusBadge";
-import { TodoList } from "./TodoList";
 import { usePolling } from "./usePolling";
 
 export function Queue() {
@@ -11,7 +11,7 @@ export function Queue() {
 
   return (
     <>
-      <TodoList />
+      <RunPanel />
       <section className="panel">
         <h2>Claims queue</h2>
         <table>

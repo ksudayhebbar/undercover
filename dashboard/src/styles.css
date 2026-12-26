@@ -143,45 +143,42 @@ tbody tr + tr td {
 }
 
 .badge-needs_handler,
-.todo-left_for_handler .todo-status {
+.badge-miss {
   background: var(--raspberry);
   color: #fff;
 }
 
-.todos {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 0.4rem;
+.start-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
 }
 
-.todo {
+.start-run p {
+  margin: 0;
+}
+
+.start-run input[type="number"] {
+  width: 4rem;
+}
+
+.run-claims {
+  list-style: none;
+  padding: 0;
   display: grid;
-  grid-template-columns: 9rem 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 0.4rem 1.5rem;
+}
+
+.run-claims li {
+  display: flex;
   align-items: center;
   gap: 0.75rem;
 }
 
-.todo-status {
-  justify-self: start;
-}
-
-.todo-to_do .todo-status {
-  background: var(--page);
-  color: var(--ink);
-}
-
-.todo-in_progress .todo-status {
-  background: var(--marigold);
-}
-
-.todo-done .todo-status {
-  background: var(--sea-green);
-}
-
-.todo-done .todo-content {
-  color: var(--muted);
+.scroll {
+  overflow-x: auto;
 }
 
 .reads {
@@ -321,6 +318,7 @@ button:disabled {
   cursor: not-allowed;
 }
 
-select {
+select,
+input {
   font: inherit;
 }

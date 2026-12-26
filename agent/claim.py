@@ -1,15 +1,16 @@
 """The claim agent: a graph that works one claim and saves its progress."""
 
 import json
-from collections.abc import Sequence
+import time
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 import httpx
+from langchain_core.exceptions import ModelRateLimitError, ModelTimeoutError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
     AnyMessage,
-    BaseMessage,
     HumanMessage,
     SystemMessage,
 )
@@ -170,11 +171,42 @@ class TooManyModelCalls(Exception):
     """The agent used up its model calls on a claim."""
 
 
-def record(claim_id: str, messages: Sequence[BaseMessage]) -> None:
-    """Record the steps in some messages on the claim."""
-    for message in messages:
-        for step in steps(message):
-            call("POST", f"/api/claims/{claim_id}/steps", step)
+@dataclass(frozen=True)
+class Job:
+    """A claim to work: its thread, any sign-off, and the run it is part of."""
+
+    claim_id: str
+    thread_id: str
+    signed_off_by: str | None
+    run_id: int | None
+
+
+class Recorder:
+    """Records on a claim what the agent did, with its cost and its time since the
+    last record. Each stretch of work has its own, so no wait between them counts."""
+
+    def __init__(self, job: Job) -> None:
+        self.job = job
+        self.last = time.perf_counter()
+
+    def record(self, found: list[dict[str, str]], reply: AIMessage | None) -> None:
+        """Record some steps, with the model reply they came from if there was one."""
+        now = time.perf_counter()
+        usage = (reply.response_metadata.get("token_usage") if reply else None) or {}
+        body = {
+            "run_id": self.job.run_id,
+            "input_tokens": usage.get("prompt_tokens", 0),
+            "output_tokens": usage.get("completion_tokens", 0),
+            "cost": usage.get("cost") or 0.0,
+            "seconds": now - self.last,
+            "steps": found,
+        }
+        call("POST", f"/api/claims/{self.job.claim_id}/work", body)
+        self.last = now
+
+
+# The limit fails the claim, and the dispatcher waits out the other two
+SETTLED_ELSEWHERE = (TooManyModelCalls, ModelRateLimitError, ModelTimeoutError)
 
 
 def tool_error(error: BackendError | ToolInvocationError) -> str:
@@ -207,36 +239,37 @@ def approval(state: ClaimState) -> dict[str, str]:
     return {"approved_by": answer["handler"]}
 
 
-def pay(state: ClaimState) -> dict[str, str]:
-    """Pay the claim. The backend counts a repeat as done."""
-    claim_id, payout = state["claim_id"], state["payout"]
-    paid = call("POST", f"/api/claims/{claim_id}/payment", {"amount": payout})
-    step = {"kind": "tool_result", "content": f"pay: paid ${payout:,.2f}"}
-    call("POST", f"/api/claims/{claim_id}/steps", step)
-    return {"status": paid["status"]}
-
-
 def build_graph(
-    llm: BaseChatModel, checkpointer: BaseCheckpointSaver[str]
+    job: Job, llm: BaseChatModel, checkpointer: BaseCheckpointSaver[str]
 ) -> CompiledStateGraph[ClaimState, None, ClaimState, ClaimState]:
     """Build the graph that works a claim."""
     model_with_tools = llm.bind_tools(TOOLS)
     tool_node = ToolNode(TOOLS, handle_tool_errors=tool_error)
+    recorder = Recorder(job)
 
     def agent(state: ClaimState) -> dict[str, Any]:
         """Call the model with the conversation so far."""
         if state["model_calls"] >= MODEL_CALL_LIMIT:
             raise TooManyModelCalls(f"{MODEL_CALL_LIMIT} model calls and no decision")
         reply = model_with_tools.invoke(state["messages"])
-        record(state["claim_id"], [reply])
+        recorder.record(steps(reply), reply)
         return {"messages": [reply], "model_calls": state["model_calls"] + 1}
 
     def tools(state: ClaimState) -> dict[str, Any]:
         """Run the tools the model asked for, keeping the decision once it is made."""
         results = tool_node.invoke({"messages": state["messages"]})["messages"]
-        record(state["claim_id"], results)
+        recorder.record([step for m in results for step in steps(m)], None)
         decided = next((m.artifact for m in results if m.artifact), {})
         return {"messages": results, **decided}
+
+    def pay(state: ClaimState) -> dict[str, str]:
+        """Pay the claim. The backend counts a repeat as done."""
+        payout = state["payout"]
+        path = f"/api/claims/{state['claim_id']}/payment"
+        paid = call("POST", path, {"amount": payout})
+        step = {"kind": "tool_result", "content": f"pay: paid ${payout:,.2f}"}
+        recorder.record([step], None)
+        return {"status": paid["status"]}
 
     dropped = RetryPolicy(
         initial_interval=RETRY_DELAY,
@@ -248,7 +281,7 @@ def build_graph(
         initial_interval=RETRY_DELAY,
         max_attempts=4,
         jitter=False,
-        retry_on=lambda error: not isinstance(error, TooManyModelCalls),
+        retry_on=lambda error: not isinstance(error, SETTLED_ELSEWHERE),
     )
     builder = StateGraph(ClaimState)
     builder.add_node("agent", agent, retry_policy=failed)
@@ -270,7 +303,7 @@ def beginning(claim_id: str) -> ClaimState:
     """Return the state a claim starts from."""
     return {
         "messages": [
-            SystemMessage(instructions("claim")),
+            SystemMessage(instructions()),
             HumanMessage(f"Please work claim {claim_id}."),
         ],
         "claim_id": claim_id,
@@ -279,28 +312,24 @@ def beginning(claim_id: str) -> ClaimState:
     }
 
 
-def work(
-    claim_id: str,
-    thread_id: str,
-    llm: BaseChatModel,
-    checkpointer: BaseCheckpointSaver[str],
-    signed_off_by: str | None,
-) -> str:
+def work(job: Job, llm: BaseChatModel, checkpointer: BaseCheckpointSaver[str]) -> str:
     """Work one claim in progress on its thread until it is decided or waits for a
     sign-off, carrying on from its last saved step if it has one. Return the agent's
     last words."""
-    graph = build_graph(llm, checkpointer)
-    with tracing(thread_id) as callbacks:
+    graph = build_graph(job, llm, checkpointer)
+    tags = [f"run-{job.run_id}"] if job.run_id else []
+    with tracing(job.thread_id) as callbacks:
         config: RunnableConfig = {
-            "configurable": {"thread_id": thread_id},
+            "configurable": {"thread_id": job.thread_id},
             "recursion_limit": RECURSION_LIMIT,
             "callbacks": callbacks,
+            "metadata": {"langfuse_tags": tags},
         }
         saved = graph.get_state(config)
         if not saved.created_at:
-            step = beginning(claim_id)
+            step = beginning(job.claim_id)
         elif saved.interrupts:
-            step = Command(resume={"handler": signed_off_by})
+            step = Command(resume={"handler": job.signed_off_by})
         else:
             step = None
         result = graph.invoke(step, config, durability="sync")

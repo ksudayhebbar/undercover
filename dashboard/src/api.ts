@@ -80,6 +80,7 @@ export interface ClaimDetail {
     }[];
   };
   approval_limit: number;
+  run_id: number | null;
   decision: Decision | null;
   sign_off: SignedOff | null;
   payment: Payment | null;
@@ -123,13 +124,86 @@ export function label(value: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-export type TodoStatus = "to_do" | "in_progress" | "done" | "left_for_handler";
+export function percent(share: number): string {
+  return `${String(Math.round(share * 100))}%`;
+}
+
+export function duration(seconds: number | null): string {
+  if (seconds === null) return "Not finished";
+  const whole = Math.round(seconds);
+  if (whole < 60) return `${String(whole)}s`;
+  return `${String(Math.floor(whole / 60))}m ${String(whole % 60)}s`;
+}
+
+export function modelCost(cost: number): string {
+  return `$${cost.toFixed(4)}`;
+}
 
 export interface Run {
   run_id: number;
-  cap: number;
-  summary: string | null;
+  status: "running" | "finished" | "stopped";
+  agents: number;
+  model: string;
+  effort: string | null;
   started_at: string;
-  finished_at: string | null;
-  todos: { content: string; status: TodoStatus }[];
+  cost: number;
+  seconds: number | null;
+}
+
+export interface RunClaim {
+  claim_id: string;
+  status: Status;
+  decision: DecisionKind | null;
+  payout: number | null;
+  reason: string | null;
+  cost: number;
+  seconds: number;
+}
+
+interface HeldClaim {
+  claim_id: string;
+  payout: number | null;
+}
+
+export interface Dispatch extends Run {
+  claims: RunClaim[];
+  summary: {
+    approved: number;
+    declined: number;
+    referred: number;
+    awaiting_sign_off: HeldClaim[];
+    needs_handler: HeldClaim[];
+    unfinished: HeldClaim[];
+  } | null;
+}
+
+export interface Evaluation extends Run {
+  claim_set: "evaluation" | "held_out";
+  tiny: boolean;
+  measures: {
+    decision_accuracy: number;
+    accuracy: number;
+    cost_of_mistakes: number;
+    straight_through: number;
+    cost_per_claim: number;
+    seconds_per_claim: number;
+  } | null;
+}
+
+export interface ScoredClaim extends RunClaim {
+  handler_decision: DecisionKind;
+  handler_payout: number;
+  decision_right: boolean;
+  right: boolean;
+  mistake_cost: number;
+}
+
+export interface EvaluationDetail extends Evaluation {
+  claims: ScoredClaim[];
+}
+
+export function setName(evaluation: Evaluation): string {
+  const name =
+    evaluation.claim_set === "held_out" ? "Held-out set" : "Evaluation set";
+  return evaluation.tiny ? `${name}, tiny claims` : name;
 }

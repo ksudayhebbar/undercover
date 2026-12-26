@@ -1,50 +1,46 @@
 """The UnderCover backend."""
 
-import logging
 import os
+from asyncio import Semaphore
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 from uuid import uuid4
 
-import httpx
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import (
     Connection,
     RowMapping,
     Table,
-    delete,
-    func,
     insert,
     select,
     tuple_,
     update,
 )
 
-from backend import db, payout
+from backend import agent_service, db, evaluations, payout, runs
+from backend.db import Db
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
 MAX_ATTEMPTS = 2
-AGENT_URL = "http://127.0.0.1:8002"
 DOCUMENTS = {"wording": "policy_wording.md", "manual": "claims_manual.md"}
 DOCUMENT_NAMES = {"wording": "Policy wording", "manual": "Claims manual"}
 Document = Literal["wording", "manual"]
-# The function scope commits before the response goes out
-Db = Annotated[Connection, Depends(db.get_db, scope="function")]
-
-
-logger = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    app.state.slots = Semaphore(db.POOL_SIZE)
     db.init(reset=os.getenv("UNDERCOVER_RESET") == "1")
     yield
 
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)
+app.include_router(runs.router)
+app.include_router(evaluations.router)
 
 
 class Decision(BaseModel):
@@ -72,25 +68,13 @@ class Read(BaseModel):
     section: str
 
 
-class NewRun(BaseModel):
-    cap: int = Field(ge=1)
-
-
-class Todo(BaseModel):
-    content: str
-    status: Literal["to_do", "in_progress", "done", "left_for_handler"]
-
-
-class Todos(BaseModel):
-    todos: list[Todo]
-
-
-class RunClaim(BaseModel):
-    claim_id: str
-
-
-class Finish(BaseModel):
-    summary: str
+class Work(BaseModel):
+    run_id: int | None
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    cost: float = Field(ge=0)
+    seconds: float = Field(ge=0)
+    steps: list[Step]
 
 
 def row(conn: Connection, table: Table, claim_id: str) -> dict[str, Any] | None:
@@ -153,6 +137,7 @@ def list_claims(conn: Db) -> list[dict[str, Any]]:
             db.decisions.c.payout,
         )
         .outerjoin(db.decisions, db.decisions.c.claim_id == db.claims.c.claim_id)
+        .where(db.claims.c.run_id.is_(None))
         .order_by(db.claims.c.position)
     )
     return [
@@ -217,7 +202,7 @@ def claim_so_far(conn: Connection, claim_id: str) -> dict[str, Any]:
         else None
         for name, table in tables.items()
     }
-    return {"claim": claim_from(found), **made}
+    return {"claim": claim_from(found), "run_id": found["run_id"], **made}
 
 
 def sections(document: Document) -> dict[str, dict[str, str]]:
@@ -256,11 +241,8 @@ def read_section(claim_id: str, read: Read, conn: Db) -> dict[str, str]:
 
 @app.get("/api/instructions", operation_id="get_instructions")
 def get_instructions() -> dict[str, str]:
-    """Get the agent's instructions for running the queue and working a claim."""
-    return {
-        kind: (INSTRUCTIONS / f"{kind}.md").read_text(encoding="utf-8")
-        for kind in ("queue", "claim")
-    }
+    """Get the claim agent's instructions."""
+    return {"claim": (INSTRUCTIONS / "claim.md").read_text(encoding="utf-8")}
 
 
 @app.post("/api/claims/{claim_id}/payout", operation_id="work_out_payout")
@@ -341,6 +323,9 @@ def sign_off(
 ) -> dict[str, Any]:
     """Sign off a payout over the limit as a handler, for the agent to pay."""
     claim_in(conn, claim_id, "awaiting_sign_off")
+    copy = select(db.claims.c.run_id).where(db.claims.c.claim_id == claim_id)
+    if conn.scalar(copy) is not None:
+        raise HTTPException(409, f"{claim_id} is part of an evaluation")
     handler = db.record(conn, "handler", sign_off.handler_id)
     if not handler or not handler["can_approve_over_limit"]:
         raise HTTPException(403, f"{sign_off.handler_id} cannot sign off payouts")
@@ -350,32 +335,28 @@ def sign_off(
         )
     )
     # Runs after the sign-off is committed and the response is sent
-    background.add_task(call_agent, claim_id)
+    background.add_task(agent_service.resume, claim_id)
     return update_claim(conn, claim_id, status="in_progress")
 
 
-def call_agent(claim_id: str) -> None:
-    """Ask the agent's service to pick a claim up. If it can't be reached, the
-    agent's next run does."""
-    url = os.getenv("UNDERCOVER_AGENT", AGENT_URL)
-    try:
-        httpx.post(f"{url}/claims/{claim_id}/resume", timeout=5).raise_for_status()
-    except httpx.HTTPError as error:
-        logger.warning("The agent did not pick up %s: %s", claim_id, error)
-
-
-@app.get("/api/threads", operation_id="list_threads")
-def list_threads(conn: Db) -> list[dict[str, Any]]:
-    """List the claims in progress, each with its thread and any sign-off."""
-    rows = conn.execute(
+@app.get("/api/claims/{claim_id}/thread", operation_id="get_thread")
+def get_thread(claim_id: str, conn: Db) -> dict[str, Any]:
+    """Get where a claim stands, with its thread, any sign-off and any evaluation."""
+    query = (
         select(
-            db.claims.c.claim_id, db.claims.c.thread_id, db.sign_offs.c.signed_off_by
+            db.claims.c.claim_id,
+            db.claims.c.status,
+            db.claims.c.thread_id,
+            db.claims.c.run_id,
+            db.sign_offs.c.signed_off_by,
         )
         .outerjoin(db.sign_offs, db.sign_offs.c.claim_id == db.claims.c.claim_id)
-        .where(db.claims.c.status == "in_progress")
-        .order_by(db.claims.c.position)
+        .where(db.claims.c.claim_id == claim_id)
     )
-    return [dict(found) for found in rows.mappings()]
+    found = conn.execute(query).mappings().first()
+    if not found:
+        raise HTTPException(404, f"No claim {claim_id}")
+    return dict(found)
 
 
 @app.get("/api/handlers", operation_id="list_handlers")
@@ -384,11 +365,18 @@ def list_handlers(conn: Db) -> list[dict[str, Any]]:
     return list(db.records_of(conn, "handler").values())
 
 
-@app.post("/api/claims/{claim_id}/steps", operation_id="add_step")
-def add_step(claim_id: str, step: Step, conn: Db) -> dict[str, str]:
-    """Record one step the agent took on a claim."""
+@app.post("/api/claims/{claim_id}/work", operation_id="record_work")
+def record_work(claim_id: str, work: Work, conn: Db) -> dict[str, str]:
+    """Record steps the agent took on a claim, with their cost, time and run."""
     find_claim(conn, claim_id)
-    conn.execute(insert(db.steps).values(claim_id=claim_id, **step.model_dump()))
+    values = work.model_dump(exclude={"steps"})
+    started_at = db.now() - timedelta(seconds=work.seconds)
+    conn.execute(
+        insert(db.work).values(claim_id=claim_id, started_at=started_at, **values)
+    )
+    if work.steps:
+        rows = [{"claim_id": claim_id, **step.model_dump()} for step in work.steps]
+        conn.execute(insert(db.steps), rows)
     return {"status": "recorded"}
 
 
@@ -400,77 +388,3 @@ def list_steps(claim_id: str, conn: Db) -> list[dict[str, Any]]:
         select(db.steps).where(db.steps.c.claim_id == claim_id).order_by(db.steps.c.id)
     )
     return [dict(found) for found in rows.mappings()]
-
-
-def find_run(conn: Connection, run_id: int) -> dict[str, Any]:
-    """Return a run, or raise a 404."""
-    query = select(db.runs).where(db.runs.c.run_id == run_id)
-    found = conn.execute(query).mappings().first()
-    if not found:
-        raise HTTPException(404, f"No run {run_id}")
-    return dict(found)
-
-
-def worked_by(conn: Connection, run_id: int) -> list[str]:
-    """Return the ids of the claims a run has worked."""
-    query = select(db.run_claims.c.claim_id).where(db.run_claims.c.run_id == run_id)
-    return list(conn.scalars(query.order_by(db.run_claims.c.claim_id)))
-
-
-@app.post("/api/runs", operation_id="start_run")
-def start_run(new_run: NewRun, conn: Db) -> dict[str, int]:
-    """Start a run of the agent over the queue, capped at a number of claims."""
-    query = insert(db.runs).values(cap=new_run.cap).returning(db.runs.c.run_id)
-    return {"run_id": conn.execute(query).scalar_one()}
-
-
-@app.put("/api/runs/{run_id}/todos", operation_id="set_todos")
-def set_todos(run_id: int, todos: Todos, conn: Db) -> dict[str, str]:
-    """Replace the to-do list of a run."""
-    find_run(conn, run_id)
-    conn.execute(delete(db.todos).where(db.todos.c.run_id == run_id))
-    if todos.todos:
-        rows = [
-            {"run_id": run_id, "position": i, **todo.model_dump()}
-            for i, todo in enumerate(todos.todos)
-        ]
-        conn.execute(insert(db.todos), rows)
-    return {"status": "recorded"}
-
-
-@app.post("/api/runs/{run_id}/claims", operation_id="add_run_claim")
-def add_run_claim(run_id: int, claim: RunClaim, conn: Db) -> dict[str, str]:
-    """Record that a run is working a claim, which counts towards its cap once."""
-    find_run(conn, run_id)
-    if claim.claim_id not in worked_by(conn, run_id):
-        values = {"run_id": run_id, "claim_id": claim.claim_id}
-        conn.execute(insert(db.run_claims).values(values))
-    return {"status": "recorded"}
-
-
-@app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
-def finish_run(run_id: int, finish: Finish, conn: Db) -> dict[str, str]:
-    """Finish a run with a short summary for the handlers."""
-    find_run(conn, run_id)
-    conn.execute(
-        update(db.runs)
-        .where(db.runs.c.run_id == run_id)
-        .values(summary=finish.summary, finished_at=db.now())
-    )
-    return {"status": "finished"}
-
-
-@app.get("/api/runs/current", operation_id="get_current_run")
-def get_current_run(conn: Db) -> dict[str, Any] | None:
-    """Get the latest run with its to-dos and claims, or null before the first run."""
-    run_id = conn.scalar(select(func.max(db.runs.c.run_id)))
-    if run_id is None:
-        return None
-    rows = conn.execute(
-        select(db.todos.c.content, db.todos.c.status)
-        .where(db.todos.c.run_id == run_id)
-        .order_by(db.todos.c.position)
-    )
-    todos = [dict(found) for found in rows.mappings()]
-    worked = worked_by(conn, run_id)
-    return {**find_run(conn, run_id), "todos": todos, "worked": worked}

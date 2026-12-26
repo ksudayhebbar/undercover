@@ -11,7 +11,7 @@ function PaymentLine({
   decision,
   detail,
 }: Readonly<{ decision: Decision; detail: ClaimDetail }>) {
-  const { payment, claim, sign_off } = detail;
+  const { payment, claim, run_id, sign_off } = detail;
   if (payment) {
     return (
       <p>
@@ -23,6 +23,9 @@ function PaymentLine({
     );
   }
   if (decision.decision !== "approve") return null;
+  if (run_id !== null && claim.status === "awaiting_sign_off") {
+    return <p>Over the approval limit. An evaluation's copy is never paid.</p>;
+  }
   if (claim.status === "awaiting_sign_off") {
     return <SignOff claimId={claim.claim_id} payout={decision.payout} />;
   }
@@ -79,7 +82,13 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
   return (
     <div className="claim">
       <header className="claim-header">
-        <a href="#/">Back to the queue</a>
+        {detail.run_id === null ? (
+          <a href="#/">Back to the queue</a>
+        ) : (
+          <a href={`#/scoreboard/${String(detail.run_id)}`}>
+            Back to the evaluation
+          </a>
+        )}
         <h2>
           <span className="mono">{claim.claim_id}</span> {claim.summary}
         </h2>

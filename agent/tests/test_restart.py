@@ -3,19 +3,20 @@
 from contextlib import nullcontext
 
 import pytest
-from fastapi.testclient import TestClient
-from langchain_core.messages import AIMessage
+from langchain_core.exceptions import ModelRateLimitError
 from sqlalchemy import select
 
 from agent import __main__ as cli
-from agent import claim, progress, queue, service
+from agent import claim, progress
 from agent.tests.conftest import (
     BrokenModel,
     StoppingModel,
-    call,
     decide,
     factory,
     replies,
+    script_for,
+    swarm,
+    work_alone,
 )
 from backend import db
 
@@ -28,7 +29,7 @@ def split(claim_id, at, **decision):
 
 def stop(claim_id, model):
     with pytest.raises(KeyboardInterrupt):
-        queue.work_safely(claim_id, factory(model))
+        work_alone(claim_id, factory(model))
 
 
 def stored(claim_id):
@@ -47,8 +48,8 @@ def test_a_stopped_claim_carries_on_from_its_last_step(api, saver):
     stop("CLM-1001", first)
     attempts, thread_id = stored("CLM-1001")
     assert (attempts, list(saver.storage)) == (0, [thread_id])
-    result = queue.carry_on_all(factory(rest))
-    assert result == {"CLM-1001": "CLM-1001: approve $420.00, decided"}
+    result = work_alone("CLM-1001", factory(rest))
+    assert result == "CLM-1001: approve $420.00, decided"
     assert stored("CLM-1001") == (0, thread_id)
     assert list(saver.storage) == [thread_id]
     steps = contents(api, "CLM-1001")
@@ -58,21 +59,21 @@ def test_a_stopped_claim_carries_on_from_its_last_step(api, saver):
 
 @pytest.mark.parametrize("payout", [420.0, 3750.0])
 def test_a_decision_made_just_before_a_stop_is_not_made_again(api, monkeypatch, payout):
-    real = claim.record
+    real = claim.Recorder.record
 
-    def crash(claim_id, messages):
-        if any(getattr(m, "name", "") == "record_decision" for m in messages):
+    def crash(self, found, reply):
+        if any(s["content"].startswith("record_decision: ") for s in found):
             raise KeyboardInterrupt
-        real(claim_id, messages)
+        real(self, found, reply)
 
-    monkeypatch.setattr(claim, "record", crash)
+    monkeypatch.setattr(claim.Recorder, "record", crash)
     stop("CLM-1003", decide("CLM-1003", payout=payout))
-    monkeypatch.setattr(claim, "record", real)
+    monkeypatch.setattr(claim.Recorder, "record", real)
     decision = api.get("/api/claims/CLM-1003").json()["decision"]
     if payout > 1000:
         body = {"handler_id": "HND-01"}
         api.post("/api/claims/CLM-1003/sign-off", json=body)
-    result = queue.carry_on("CLM-1003", replies)
+    result = work_alone("CLM-1003", replies)
     assert result == f"CLM-1003: approve ${payout:,.2f}, decided"
     found = api.get("/api/claims/CLM-1003").json()
     assert found["decision"] == decision
@@ -80,71 +81,39 @@ def test_a_decision_made_just_before_a_stop_is_not_made_again(api, monkeypatch, 
     assert contents(api, "CLM-1003").count(f"pay: paid ${payout:,.2f}") == 1
 
 
-def test_a_failed_claim_starts_afresh(api, saver):
+def test_a_failed_claim_starts_afresh(api, saver, capsys):
     broken = BrokenModel(messages=iter([]))
-    assert "back in the queue" in queue.work_safely("CLM-1001", factory(broken))
-    assert stored("CLM-1001") == (1, None)
-    assert queue.carry_on_all(factory()) == {}
-    queue.work_safely("CLM-1001", factory(decide("CLM-1001")))
+    result = work_alone("CLM-1001", factory(broken, decide("CLM-1001")))
+    assert result == "CLM-1001: approve $420.00, decided"
+    assert "failed (RuntimeError: provider unavailable)" in capsys.readouterr().out
+    assert stored("CLM-1001")[0] == 1
     assert len(saver.storage) == 2
 
 
+def test_a_claim_that_fails_twice_is_left_for_a_handler(api):
+    models = factory(*(BrokenModel(messages=iter([])) for _ in range(2)))
+    assert work_alone("CLM-1001", models) == "CLM-1001: needs handler"
+    assert stored("CLM-1001") == (2, None)
+
+
 def test_a_claim_signed_off_while_the_agent_was_away_is_paid(api, monkeypatch):
-    queue.work_safely("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
+    work_alone("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
     api.post("/api/claims/CLM-1003/sign-off", json={"handler_id": "HND-01"})
     monkeypatch.setattr(cli, "model", replies)
     cli.main(["CLM-1003"])
     assert api.get("/api/claims/CLM-1003").json()["payment"]["amount"] == 3750
 
 
-def work(*claims):
-    """Script a queue agent working some claims."""
-    return [call("work_claim", claim_id=c) for c in claims]
-
-
-def test_a_stopped_run_is_finished_by_the_next(api, capsys):
-    first, rest = split("CLM-1002", 2)
-    ends = [call("finish_run", summary="Done."), AIMessage(content="Done.")]
-    script = [*work("CLM-1001", "CLM-1002", "CLM-1003"), *ends]
-    models = factory(replies(*script[:2]), decide("CLM-1001"), first)
-    with pytest.raises(KeyboardInterrupt):
-        queue.run_queue(2, models)
-    stopped = api.get("/api/runs/current").json()
-    assert (stopped["worked"], stopped["finished_at"]) == (
-        ["CLM-1001", "CLM-1002"],
-        None,
-    )
-
-    queue.carry_on_all(factory(rest))
-    capsys.readouterr()
-    assert queue.run_queue(9, factory(replies(*script[2:]))) == "Done."
-    out = capsys.readouterr().out
-    assert "Not waiting. CLM-1002: approve $420.00, decided" in out
-    assert "CLM-1003: refused, the run has reached its cap of 2." in out
-    run = api.get("/api/runs/current").json()
-    assert (run["run_id"], run["cap"]) == (stopped["run_id"], 2)
-    assert run["finished_at"]
-
-
-def test_a_claim_held_in_a_run_is_picked_up_by_the_service(api, monkeypatch):
-    models = factory(
-        replies(*work("CLM-1003"), AIMessage(content="One waits.")),
-        decide("CLM-1003", payout=3750.0),
-    )
-    queue.run_queue(1, models)
-    api.post("/api/claims/CLM-1003/sign-off", json={"handler_id": "HND-01"})
-    monkeypatch.setattr(service, "model", replies)
-    TestClient(service.app).post("/claims/CLM-1003/resume")
-    found = api.get("/api/claims/CLM-1003").json()
-    assert found["payment"]["amount"] == 3750
-    assert stored("CLM-1003")[0] == 0
-
-
-def test_work_held_by_another_process_is_left_alone(api, monkeypatch, capsys):
-    stop("CLM-1001", split("CLM-1001", 2)[0])
+def test_a_claim_held_elsewhere_is_left_alone(api, monkeypatch):
     monkeypatch.setattr(progress, "saved", lambda _: nullcontext())
-    busy = {"CLM-1001": "CLM-1001: already being worked"}
-    assert queue.carry_on_all(factory()) == busy
-    assert queue.work_safely("CLM-1002", factory()) == "CLM-1002: already being worked"
-    queue.run_queue(1, factory())
-    assert "Another run is working the queue." in capsys.readouterr().out
+    assert work_alone("CLM-1002", factory()) == "CLM-1002: already being worked"
+
+
+def test_the_cli_keeps_a_rate_limited_claim_in_progress(api, monkeypatch, capsys):
+    script = [ModelRateLimitError("429"), *script_for("CLM-1007")]
+    monkeypatch.setattr(cli, "model", swarm(n1007=script))
+    cli.main(["CLM-1007"])
+    assert "CLM-1007: still in progress (429). Run it again" in capsys.readouterr().out
+    cli.main(["CLM-1007"])
+    assert "CLM-1007: approve $420.00, decided" in capsys.readouterr().out
+    assert stored("CLM-1007")[0] == 0

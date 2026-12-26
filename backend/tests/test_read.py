@@ -42,10 +42,9 @@ def test_unknown_claim(client):
 
 def test_instructions(client):
     found = client.get("/api/instructions").json()
-    assert found["queue"].startswith("# Running the queue")
     assert found["claim"].startswith("# Working a claim")
     assert "list_sections" in found["claim"]
-    assert "work_claim" in found["queue"]
+    assert list(found) == ["claim"]
 
 
 def test_instructions_never_draw_on_the_answer_key():
@@ -59,7 +58,10 @@ def test_seed_keeps_out_the_answer_key():
         for source in Path(folder).rglob("*.py"):
             if "tests" in source.parts:
                 continue
-            assert "evals" not in source.read_text(), source
+            found = source.read_text()
+            assert "evals" not in found or source == Path("backend/db.py"), source
+            readers = (Path("backend/db.py"), Path("backend/evaluations.py"))
+            assert "handler_decisions" not in found or source in readers, source
 
 
 def test_reset_reseeds(client, monkeypatch):
@@ -75,4 +77,4 @@ def test_database_url_selects_postgres(monkeypatch):
     engine = db.engine_for.__wrapped__(db.url())
     assert engine.dialect.name == "postgresql"
     assert isinstance(engine.pool, QueuePool)
-    assert engine.pool.size() == 3
+    assert engine.pool.size() == 4

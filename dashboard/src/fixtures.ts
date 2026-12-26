@@ -1,5 +1,10 @@
 import { vi } from "vitest";
-import type { ClaimDetail, ClaimSummary } from "./api";
+import type {
+  ClaimDetail,
+  ClaimSummary,
+  Dispatch,
+  EvaluationDetail,
+} from "./api";
 
 export const summary: ClaimSummary = {
   claim_id: "CLM-1001",
@@ -57,6 +62,7 @@ export const detail: ClaimDetail = {
     ],
   },
   approval_limit: 1000,
+  run_id: null,
   decision: {
     decision: "approve",
     payout: 420,
@@ -71,6 +77,89 @@ export const detail: ClaimDetail = {
     signed_off_at: null,
     paid_at: "2026-12-18T04:35:11Z",
   },
+};
+
+export const dispatch: Dispatch = {
+  run_id: 3,
+  status: "running",
+  agents: 5,
+  model: "openai/gpt-6-luna",
+  effort: "low",
+  started_at: "2026-12-18T10:00:00Z",
+  cost: 0.0123,
+  seconds: 75,
+  claims: [
+    {
+      claim_id: "CLM-1001",
+      status: "decided",
+      decision: "approve",
+      payout: 420,
+      reason: "Covered by trip delay.",
+      cost: 0.0081,
+      seconds: 31.2,
+    },
+    {
+      claim_id: "CLM-1002",
+      status: "in_progress",
+      decision: null,
+      payout: null,
+      reason: null,
+      cost: 0.0042,
+      seconds: 12,
+    },
+  ],
+  summary: null,
+};
+
+export const evaluation: EvaluationDetail = {
+  run_id: 4,
+  status: "finished",
+  agents: 25,
+  model: "openai/gpt-6-luna",
+  effort: "low",
+  started_at: "2026-12-18T11:00:00Z",
+  cost: 0.02,
+  seconds: 61,
+  claim_set: "evaluation",
+  tiny: false,
+  measures: {
+    decision_accuracy: 0.92,
+    accuracy: 0.88,
+    cost_of_mistakes: 1550,
+    straight_through: 0.84,
+    cost_per_claim: 0.0105,
+    seconds_per_claim: 33,
+  },
+  claims: [
+    {
+      claim_id: "EV4-1001",
+      status: "decided",
+      decision: "approve",
+      payout: 420,
+      reason: "Covered by trip delay.",
+      cost: 0.01,
+      seconds: 30,
+      handler_decision: "approve",
+      handler_payout: 420,
+      decision_right: true,
+      right: true,
+      mistake_cost: 0,
+    },
+    {
+      claim_id: "EV4-1002",
+      status: "decided",
+      decision: "decline",
+      payout: 0,
+      reason: "Excluded by section 8.",
+      cost: 0.01,
+      seconds: 36,
+      handler_decision: "approve",
+      handler_payout: 250,
+      decision_right: false,
+      right: false,
+      mistake_cost: 1500,
+    },
+  ],
 };
 
 export function stubApi(routes: Record<string, unknown>) {

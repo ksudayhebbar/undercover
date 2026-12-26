@@ -1,5 +1,4 @@
-"""What the queue agent and the claim agents share: the backend, the model and the
-middleware that puts problems right."""
+"""What the parts of the agent share: the backend, the model and the steps shown."""
 
 import json
 import os
@@ -7,21 +6,16 @@ from functools import lru_cache
 from typing import Any
 
 import httpx
-from langchain.agents.middleware import (
-    AgentMiddleware,
-    ModelRetryMiddleware,
-    ToolErrorMiddleware,
-    ToolRetryMiddleware,
-)
-from langchain.agents.middleware.types import ToolCallRequest
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
 BACKEND_URL = "http://localhost:8000"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
+DEFAULT_MODEL = "openai/gpt-6-luna"
 MODEL_TIMEOUT = 120
+# Long enough to wait for a database connection when many claims are worked at once
+BACKEND_TIMEOUT = 300
 RETRY_DELAY = 2.0
 
 
@@ -32,7 +26,7 @@ class BackendError(Exception):
 @lru_cache
 def backend() -> httpx.Client:
     """Return the client for the UnderCover backend."""
-    return httpx.Client(base_url=BACKEND_URL, timeout=30)
+    return httpx.Client(base_url=BACKEND_URL, timeout=BACKEND_TIMEOUT)
 
 
 def request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
@@ -53,42 +47,27 @@ def refusal(response: httpx.Response) -> str:
     return f"Refused ({response.status_code}): {response.json()['detail']}"
 
 
-def instructions(kind: str) -> str:
-    """Return the agent's instructions for running the queue or working a claim."""
-    return call("GET", "/api/instructions")[kind]
+def instructions() -> str:
+    """Return the claim agent's instructions."""
+    return call("GET", "/api/instructions")["claim"]
+
+
+def model_settings() -> dict[str, str | None]:
+    """Return the model in MODEL_NAME with no reasoning effort set, or the default."""
+    name = os.getenv("MODEL_NAME")
+    return {"model": name or DEFAULT_MODEL, "effort": None if name else "low"}
 
 
 def model() -> ChatOpenAI:
-    """Return the model named in MODEL_NAME, or DeepSeek V4.1 Flash by default."""
-    name = os.getenv("MODEL_NAME")
+    """Return the model the agent uses."""
+    settings = model_settings()
     return ChatOpenAI(
-        model=name or DEFAULT_MODEL,
+        model=settings["model"] or DEFAULT_MODEL,
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
-        reasoning_effort=None if name else "low",
+        reasoning_effort=settings["effort"],
         timeout=MODEL_TIMEOUT,
     )
-
-
-def tool_error(error: Exception, _: ToolCallRequest) -> str | None:
-    """Tell the model when a backend call failed, so it can carry on."""
-    return f"Error: {error}" if isinstance(error, BackendError) else None
-
-
-def middleware() -> list[AgentMiddleware[Any, Any]]:
-    """Retry failed model calls and dropped connections, and report tool errors."""
-    return [
-        ModelRetryMiddleware(
-            max_retries=3, on_failure="error", initial_delay=RETRY_DELAY
-        ),
-        ToolErrorMiddleware(on_error=tool_error),
-        ToolRetryMiddleware(
-            max_retries=2,
-            retry_on=(httpx.TransportError,),
-            on_failure="error",
-            initial_delay=RETRY_DELAY,
-        ),
-    ]
 
 
 def steps(message: BaseMessage) -> list[dict[str, str]]:

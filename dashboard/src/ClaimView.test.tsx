@@ -107,3 +107,22 @@ it("shows who signed off a payment and when", async () => {
     await screen.findByText(/after sign-off by HND-02 on Dec 1\d, 2026/),
   ).toBeDefined();
 });
+
+it("has no sign-off on an evaluation's copy", async () => {
+  stubApi({
+    "/api/claims/EV3-1003": {
+      ...detail,
+      run_id: 3,
+      claim: { ...detail.claim, status: "awaiting_sign_off" },
+      payment: null,
+    },
+  });
+  render(<ClaimView claimId="EV3-1003" />);
+  expect(await screen.findByText(/copy is never paid/)).toBeDefined();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(
+    screen
+      .getByRole("link", { name: "Back to the evaluation" })
+      .getAttribute("href"),
+  ).toBe("#/scoreboard/3");
+});

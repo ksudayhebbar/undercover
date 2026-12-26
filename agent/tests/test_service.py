@@ -1,15 +1,15 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import claim, queue, service
-from agent.tests.conftest import decide, factory, replies
-from backend import main as backend
+from agent import claim, service
+from agent.tests.conftest import decide, factory, replies, swarm, work_alone
+from backend import agent_service
 
 
 @pytest.fixture
 def held(api, monkeypatch) -> TestClient:
     """Leave CLM-1003 waiting for a sign-off, and return the agent's service."""
-    queue.work_safely("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
+    work_alone("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
     monkeypatch.setattr(service, "model", replies)
     return TestClient(service.app)
 
@@ -25,7 +25,7 @@ def detail(api):
 
 def test_a_sign_off_resumes_the_claim_and_pays_it(api, held, monkeypatch, saver):
     monkeypatch.setattr(
-        backend, "call_agent", lambda c: held.post(f"/claims/{c}/resume")
+        agent_service, "resume", lambda c: held.post(f"/claims/{c}/resume")
     )
     assert sign_off(api)["status"] == "in_progress"
     found = detail(api)
@@ -34,7 +34,9 @@ def test_a_sign_off_resumes_the_claim_and_pays_it(api, held, monkeypatch, saver)
     assert found["payment"]["signed_off_by"] == "HND-02"
     assert found["payment"]["signed_off_at"]
     (thread_id,) = saver.storage
-    graph = claim.build_graph(replies(), saver)
+    graph = claim.build_graph(
+        claim.Job("CLM-1003", thread_id, None, None), replies(), saver
+    )
     state = graph.get_state({"configurable": {"thread_id": thread_id}})
     assert (state.next, state.values["approved_by"]) == ((), "HND-02")
 
@@ -55,3 +57,53 @@ def test_nothing_is_paid_before_the_sign_off(api, held):
     held.post("/claims/CLM-1003/resume")
     found = detail(api)
     assert (found["claim"]["status"], found["payment"]) == ("awaiting_sign_off", None)
+
+
+@pytest.fixture
+def agent(api, monkeypatch) -> TestClient:
+    """The agent's service on a stub model, working runs before it answers."""
+    monkeypatch.setattr(service, "model", swarm())
+    monkeypatch.setattr(service, "in_background", lambda work: work())
+    monkeypatch.setenv("MODEL_NAME", "stub")
+    return TestClient(service.app)
+
+
+def test_a_dispatch_works_every_claim(api, agent):
+    assert agent.post("/dispatches", json={"agents": 25}).status_code == 202
+    found = api.get("/api/dispatches/current").json()
+    assert (found["status"], found["agents"]) == ("finished", 25)
+    assert (found["model"], found["effort"]) == ("stub", None)
+    assert found["cost"] == pytest.approx(0.1)
+    assert found["summary"]["approved"] == 25
+
+
+def test_a_second_start_is_refused_while_a_run_is_going(api, agent):
+    with service.RUN:
+        refused = agent.post("/dispatches", json={"agents": 3})
+    assert refused.status_code == 409
+    assert api.get("/api/dispatches/current").json() is None
+    assert agent.post("/dispatches", json={"agents": 3}).status_code == 202
+
+
+@pytest.mark.parametrize("agents", [0, 26])
+def test_the_number_of_agents_is_limited(agent, agents):
+    assert agent.post("/dispatches", json={"agents": agents}).status_code == 422
+
+
+def test_a_run_that_breaks_is_marked_stopped(api, agent, monkeypatch):
+    def broken(*_):
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(service, "work_run", broken)
+    agent.post("/dispatches", json={"agents": 3})
+    assert api.get("/api/dispatches/current").json()["status"] == "stopped"
+    assert not service.RUN.locked()
+
+
+def test_a_run_left_running_is_stopped_when_the_service_starts(api, monkeypatch):
+    new = {"agents": 3, "model": "stub", "effort": None}
+    api.post("/api/dispatches", json=new)
+    monkeypatch.setattr(service.progress, "set_up", lambda: None)
+    monkeypatch.setattr(service, "in_background", lambda work: work())
+    with TestClient(service.app):
+        assert api.get("/api/dispatches/current").json()["status"] == "stopped"

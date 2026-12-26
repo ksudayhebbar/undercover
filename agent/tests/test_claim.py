@@ -6,10 +6,10 @@ import httpx
 import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
+from sqlalchemy import func, select
 
 from agent import claim, main
 from agent import tracing as agent_tracing
-from agent.queue import work_safely
 from agent.tests.conftest import (
     BrokenModel,
     StoppingModel,
@@ -17,8 +17,12 @@ from agent.tests.conftest import (
     decide,
     factory,
     replies,
+    work_alone,
 )
 from agent.tracing import tracing
+from backend import db
+
+JOB = claim.Job("CLM-1001", "CLM-1001-test", None, None)
 
 
 def detail(api, claim_id):
@@ -36,7 +40,7 @@ def thread_of(saver) -> RunnableConfig:
 
 
 def test_approve_and_pay(api):
-    result = work_safely("CLM-1001", factory(decide("CLM-1001")))
+    result = work_alone("CLM-1001", factory(decide("CLM-1001")))
     assert result == "CLM-1001: approve $420.00, decided"
     found = detail(api, "CLM-1001")
     assert found["payment"]["amount"] == 420
@@ -44,15 +48,15 @@ def test_approve_and_pay(api):
 
 
 def test_over_the_limit_waits_unpaid(api, saver):
-    result = work_safely("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
+    result = work_alone("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
     assert result == "CLM-1003: approve $3,750.00, awaiting sign off"
     assert detail(api, "CLM-1003")["payment"] is None
-    graph = claim.build_graph(replies(), saver)
+    graph = claim.build_graph(JOB, replies(), saver)
     assert graph.get_state(thread_of(saver)).next == ("approval",)
 
 
 def test_decline(api):
-    work_safely("CLM-1005", factory(decide("CLM-1005", "decline", 0.0)))
+    work_alone("CLM-1005", factory(decide("CLM-1005", "decline", 0.0)))
     found = detail(api, "CLM-1005")
     assert (found["claim"]["status"], found["decision"]["decision"]) == (
         "decided",
@@ -61,12 +65,12 @@ def test_decline(api):
 
 
 def test_refer(api):
-    work_safely("CLM-1010", factory(decide("CLM-1010", "refer", 0.0)))
+    work_alone("CLM-1010", factory(decide("CLM-1010", "refer", 0.0)))
     assert detail(api, "CLM-1010")["decision"]["decision"] == "refer"
 
 
 def test_steps_and_reads_are_recorded(api):
-    work_safely("CLM-1001", factory(decide("CLM-1001")))
+    work_alone("CLM-1001", factory(decide("CLM-1001")))
     steps = api.get("/api/claims/CLM-1001/steps").json()
     assert [s["kind"] for s in steps] == [
         *["tool_call", "tool_result"] * 2,
@@ -92,44 +96,42 @@ def test_an_unknown_section_is_refused(api):
 
 def test_a_backend_error_goes_back_to_the_model(api):
     model = replies(call("get_claim", claim_id="CLM-9999"), AIMessage("Stopped."))
-    result = work_safely("CLM-1001", factory(model))
+    work_alone("CLM-1001", factory(model, decide("CLM-1001")))
     steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
     assert steps[1].startswith(
         "get_claim: Error: GET /api/claims/CLM-9999: Refused (404)"
     )
-    assert "the agent stopped before finishing: Stopped." in result
 
 
 def test_a_provider_error_is_retried(api):
     model = BrokenModel(messages=decide("CLM-1001").messages, failures=2)
-    result = work_safely("CLM-1001", factory(model))
+    result = work_alone("CLM-1001", factory(model))
     assert result == "CLM-1001: approve $420.00, decided"
 
 
-def test_the_model_call_limit_stops_a_claim(api, monkeypatch):
+def test_the_model_call_limit_stops_a_claim(api, monkeypatch, capsys):
     monkeypatch.setattr(claim, "MODEL_CALL_LIMIT", 3)
-    model = replies(*looking(10))
-    result = work_safely("CLM-1001", factory(model))
-    assert result.startswith("CLM-1001: failed (TooManyModelCalls: 3 model calls")
-    assert result.endswith("back in the queue")
+    models = factory(replies(*looking(10)), replies(*looking(10)))
+    assert work_alone("CLM-1001", models) == "CLM-1001: needs handler"
+    assert capsys.readouterr().out.count("TooManyModelCalls: 3 model calls") == 2
     steps = api.get("/api/claims/CLM-1001/steps").json()
-    assert [s["kind"] for s in steps].count("tool_call") == 3
+    assert [s["kind"] for s in steps].count("tool_call") == 6
 
 
 def test_the_model_calls_are_counted_across_a_resume(api, monkeypatch, saver):
     monkeypatch.setattr(claim, "MODEL_CALL_LIMIT", 3)
-    thread_id = api.post("/api/claims/CLM-1001/start").json()["thread_id"]
+    api.post("/api/claims/CLM-1001/start")
     stopped = StoppingModel(messages=iter(looking(2)))
     with pytest.raises(KeyboardInterrupt):
-        claim.work("CLM-1001", thread_id, stopped, saver, None)
+        claim.work(JOB, stopped, saver)
     with pytest.raises(claim.TooManyModelCalls):
-        claim.work("CLM-1001", thread_id, replies(*looking(2)), saver, None)
+        claim.work(JOB, replies(*looking(2)), saver)
 
 
-def test_thirty_model_calls_fit_in_the_graph(api):
-    model = replies(*looking(31))
-    result = work_safely("CLM-1001", factory(model))
-    assert "TooManyModelCalls: 30 model calls" in result
+def test_thirty_model_calls_fit_in_the_graph(api, saver):
+    api.post("/api/claims/CLM-1001/start")
+    with pytest.raises(claim.TooManyModelCalls, match="30 model calls"):
+        claim.work(JOB, replies(*looking(31)), saver)
 
 
 def test_a_refused_decision_goes_back_to_the_model(api, monkeypatch):
@@ -142,7 +144,7 @@ def test_a_refused_decision_goes_back_to_the_model(api, monkeypatch):
         policy_section="",
     )
     model = replies(refused, *decide("CLM-1001").messages)
-    assert work_safely("CLM-1001", factory(model)).endswith("$420.00, decided")
+    assert work_alone("CLM-1001", factory(model)).endswith("$420.00, decided")
     steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
     assert steps[1].startswith("record_decision: Refused (422)")
 
@@ -157,18 +159,39 @@ def test_a_dropped_connection_is_tried_again(api, monkeypatch):
         return real(method, path, body)
 
     monkeypatch.setattr(main, "request", flaky)
-    result = work_safely("CLM-1001", factory(decide("CLM-1001")))
+    result = work_alone("CLM-1001", factory(decide("CLM-1001")))
     assert result == "CLM-1001: approve $420.00, decided"
 
 
-def test_a_claim_not_waiting_is_refused(api):
-    api.post("/api/claims/CLM-1001/start")
-    result = work_safely("CLM-1001", factory())
-    assert result.startswith("CLM-1001: Refused (409)")
+def test_a_settled_claim_is_left_as_it_is(api):
+    work_alone("CLM-1001", factory(decide("CLM-1001")))
+    assert work_alone("CLM-1001", factory()) == "CLM-1001: approve $420.00, decided"
+
+
+def test_cost_and_time_are_recorded_with_no_run(api):
+    work_alone("CLM-1001", factory(decide("CLM-1001")))
+    with db.engine().connect() as conn:
+        rows = conn.execute(select(db.work)).all()
+    assert {row.run_id for row in rows} == {None}
+    assert sum(row.cost for row in rows) == pytest.approx(0.004)
+    assert sum(row.input_tokens for row in rows) == 400
+    assert sum(row.output_tokens for row in rows) == 40
+    assert all(row.seconds > 0 for row in rows)
+
+
+def test_the_wait_for_a_sign_off_is_not_counted(api, monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(claim.time, "perf_counter", lambda: clock[0])
+    work_alone("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
+    clock[0] += 3600
+    api.post("/api/claims/CLM-1003/sign-off", json={"handler_id": "HND-01"})
+    assert work_alone("CLM-1003", replies).endswith("decided")
+    with db.engine().connect() as conn:
+        assert conn.scalar(select(func.sum(db.work.c.seconds))) == 0
 
 
 def test_instructions_come_from_the_backend(api, saver):
-    work_safely("CLM-1005", factory(decide("CLM-1005", "decline", 0.0)))
+    work_alone("CLM-1005", factory(decide("CLM-1005", "decline", 0.0)))
     messages = saver.get(thread_of(saver))["channel_values"]["messages"]
     assert messages[0].text == api.get("/api/instructions").json()["claim"]
     assert "pay_claim" not in messages[0].text
@@ -179,11 +202,13 @@ def test_model_name(monkeypatch):
     monkeypatch.delenv("MODEL_NAME", raising=False)
     default = main.model()
     assert (default.model_name, default.reasoning_effort) == (
-        "deepseek/deepseek-v4.1-flash",
+        "openai/gpt-6-luna",
         "low",
     )
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
-    assert main.model().model_name == "openrouter/free"
+    chosen = main.model()
+    assert (chosen.model_name, chosen.reasoning_effort) == ("openrouter/free", None)
+    assert main.model_settings() == {"model": "openrouter/free", "effort": None}
 
 
 def test_the_payout_tool_applies_the_rules(api):
@@ -205,7 +230,7 @@ def test_a_claim_is_worked_with_the_payout_tool(api):
     payout = call(
         "calculate_payout", claim_id="CLM-1001", benefit="trip_delay", lines=lines
     )
-    work_safely("CLM-1001", factory(replies(payout, *script)))
+    work_alone("CLM-1001", factory(replies(payout, *script)))
     steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
     assert '"payout": 420.0' in steps[1]
 
@@ -225,7 +250,7 @@ def test_a_claim_is_traced_in_the_session_of_its_thread(monkeypatch):
         "propagate_attributes",
         lambda **kwargs: seen.append(kwargs["session_id"]) or nullcontext(),
     )
-    monkeypatch.setattr(agent_tracing, "Langfuse", MagicMock())
+    monkeypatch.setattr(agent_tracing, "client", MagicMock())
     with tracing("CLM-1001-test") as callbacks:
         assert callbacks == ["handler"]
     assert seen == ["CLM-1001-test"]

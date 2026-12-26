@@ -3,18 +3,21 @@ the business data in data/."""
 
 import json
 import os
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
+from fastapi import Depends, Request
 from sqlalchemy import (
     JSON,
+    Boolean,
     Column,
     Connection,
     DateTime,
     Engine,
+    Float,
     Integer,
     MetaData,
     Numeric,
@@ -32,8 +35,11 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 SEED_FILES = ["claims.json", "policies.json", "customers.json", "plans.json"]
 SEED_FILES += ["handlers.json", "company.json"]
+ANSWER_KEY = ["evals/decisions.json", "evals/held_out_decisions.json"]
+HELD_OUT = "evals/held_out_claims.json"
 SCHEMA = "undercover"
-POOL_SIZE = 3
+POOL_SIZE = 4
+POOL_TIMEOUT = 300
 
 
 class UtcTime(TypeDecorator[datetime]):
@@ -67,6 +73,9 @@ claims = Table(
     Column("status", Text, nullable=False),
     Column("attempts", Integer, nullable=False, default=0),
     Column("thread_id", Text),
+    # An evaluation works copies, which belong to its run and stay out of the queue
+    Column("run_id", Integer),
+    Column("copy_of", Text),
     Column("data", JSON, nullable=False),
 )
 records = Table(
@@ -111,12 +120,31 @@ steps = Table(
     Column("content", Text, nullable=False),
     created("created_at"),
 )
+held_out_claims = Table(
+    "held_out_claims",
+    metadata,
+    Column("claim_id", Text, primary_key=True),
+    Column("data", JSON, nullable=False),
+)
+handler_decisions = Table(
+    "handler_decisions",
+    metadata,
+    Column("claim_id", Text, primary_key=True),
+    Column("decision", Text, nullable=False),
+    money("payout"),
+    Column("tiny", Boolean, nullable=False),
+)
 runs = Table(
     "runs",
     metadata,
     Column("run_id", Integer, primary_key=True),
-    Column("cap", Integer, nullable=False),
-    Column("summary", Text),
+    Column("kind", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("agents", Integer, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("effort", Text),
+    Column("claim_set", Text),
+    Column("tiny", Boolean),
     created("started_at"),
     Column("finished_at", UtcTime),
 )
@@ -125,14 +153,19 @@ run_claims = Table(
     metadata,
     Column("run_id", Integer, primary_key=True),
     Column("claim_id", Text, primary_key=True),
+    Column("position", Integer, nullable=False),
 )
-todos = Table(
-    "todos",
+work = Table(
+    "work",
     metadata,
-    Column("run_id", Integer, primary_key=True),
-    Column("position", Integer, primary_key=True),
-    Column("content", Text, nullable=False),
-    Column("status", Text, nullable=False),
+    Column("id", Integer, primary_key=True),
+    Column("claim_id", Text, nullable=False),
+    Column("run_id", Integer, index=True),
+    Column("input_tokens", Integer, nullable=False),
+    Column("output_tokens", Integer, nullable=False),
+    Column("cost", Float, nullable=False),
+    Column("seconds", Float, nullable=False),
+    Column("started_at", UtcTime, nullable=False),
 )
 
 
@@ -149,11 +182,12 @@ def engine_for(database: str) -> Engine:
     """Return the engine for a database. Postgres keeps our tables in their own schema
     and shares its few connections with the agent."""
     if database.startswith("sqlite"):
-        return create_engine(database)
+        return create_engine(database, connect_args={"timeout": POOL_TIMEOUT})
     return create_engine(
         database,
         pool_size=POOL_SIZE,
         max_overflow=0,
+        pool_timeout=POOL_TIMEOUT,
         pool_pre_ping=True,
         connect_args={"options": f"-c search_path={SCHEMA}"},
     )
@@ -163,10 +197,23 @@ def engine() -> Engine:
     return engine_for(url())
 
 
-def get_db() -> Generator[Connection]:
+async def slot(request: Request) -> AsyncGenerator[None]:
+    """Wait for a database connection to be free. Waiting here, before the request
+    takes a thread, leaves threads for the requests that have one."""
+    async with request.app.state.slots:
+        yield
+
+
+def get_db(
+    _: Annotated[None, Depends(slot, scope="function")],
+) -> Generator[Connection]:
     """Yield a connection for one request and commit it afterwards."""
     with engine().begin() as conn:
         yield conn
+
+
+# The function scope commits before the response goes out
+Db = Annotated[Connection, Depends(get_db, scope="function")]
 
 
 def load(name: str) -> Any:
@@ -217,6 +264,38 @@ def seed(conn: Connection) -> None:
         insert(records),
         [{"kind": kind, "id": id_, "data": data} for kind, id_, data in found],
     )
+    seed_answer_key(conn)
+
+
+def seed_answer_key(conn: Connection) -> None:
+    """Load the held-out claims and the handlers' decisions, for evaluations only."""
+    held_out = [
+        {key: value for key, value in claim.items() if key != "status"}
+        for claim in load(HELD_OUT)
+    ]
+    conn.execute(
+        insert(held_out_claims),
+        [{"claim_id": claim["claim_id"], "data": claim} for claim in held_out],
+    )
+    keys = ("claim_id", "decision", "payout", "tiny")
+    conn.execute(
+        insert(handler_decisions),
+        [
+            {key: made[key] for key in keys}
+            for name in ANSWER_KEY
+            for made in load(name)
+        ],
+    )
+
+
+def add_run_claims(conn: Connection, run_id: int, claim_ids: list[str]) -> None:
+    """Add claims to a run, in the order given."""
+    rows = [
+        {"run_id": run_id, "claim_id": claim_id, "position": position}
+        for position, claim_id in enumerate(claim_ids)
+    ]
+    if rows:
+        conn.execute(insert(run_claims), rows)
 
 
 def record(conn: Connection, kind: str, id_: str) -> Any:

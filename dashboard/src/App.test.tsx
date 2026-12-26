@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { detail, stubApi, summary } from "./fixtures";
+import { detail, evaluation, stubApi, summary } from "./fixtures";
 
 afterEach(() => {
   cleanup();
@@ -21,8 +21,23 @@ it("opens the queue, then a claim", async () => {
 });
 
 it("opens the instructions", async () => {
-  stubApi({ "/api/instructions": { queue: "Be careful.", claim: "Read it." } });
+  stubApi({ "/api/instructions": { claim: "Read it." } });
   window.location.hash = "#/instructions";
   render(<App />);
-  expect(await screen.findByText("Be careful.")).toBeDefined();
+  expect(await screen.findByText("Read it.")).toBeDefined();
+});
+
+it("opens the scoreboard, then an evaluation", async () => {
+  stubApi({
+    "/api/evaluations": [evaluation],
+    "/api/evaluations/4": evaluation,
+  });
+  window.location.hash = "#/scoreboard";
+  render(<App />);
+  expect(await screen.findByRole("link", { name: "4" })).toBeDefined();
+  act(() => {
+    window.location.hash = "#/scoreboard/4";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  expect(await screen.findByRole("link", { name: "EV4-1002" })).toBeDefined();
 });

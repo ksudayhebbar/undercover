@@ -6,10 +6,19 @@ async function decide(
   payout: number,
 ) {
   await request.post(`/api/claims/${claimId}/start`);
-  await request.post(`/api/claims/${claimId}/steps`, {
+  await request.post(`/api/claims/${claimId}/work`, {
     data: {
-      kind: "tool_call",
-      content: `get_claim {"claim_id": "${claimId}"}`,
+      run_id: null,
+      input_tokens: 100,
+      output_tokens: 10,
+      cost: 0.001,
+      seconds: 2,
+      steps: [
+        {
+          kind: "tool_call",
+          content: `get_claim {"claim_id": "${claimId}"}`,
+        },
+      ],
     },
   });
   await request.post(`/api/claims/${claimId}/reads`, {
@@ -67,7 +76,7 @@ test("a sign-off on the dashboard reaches the agent", async ({
   await expect(page.getByText("In progress")).toBeVisible();
   await expect(async () => {
     const calls = await request.get("http://127.0.0.1:8003");
-    expect(await calls.json()).toEqual(["/claims/CLM-1003/resume"]);
+    expect(await calls.json()).toContain("/claims/CLM-1003/resume {}");
   }).toPass();
 
   await request.post("/api/claims/CLM-1003/payment", {
@@ -81,7 +90,6 @@ test("a sign-off on the dashboard reaches the agent", async ({
 test("the instructions are read only", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Instructions" }).click();
-  await expect(page.getByText("# Running the queue")).toBeVisible();
   await expect(page.getByText("# Working a claim")).toBeVisible();
   await expect(
     page.locator("main textarea, main input, main button"),
