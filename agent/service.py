@@ -1,16 +1,27 @@
 """The agent's service, which the backend calls after a handler's sign-off."""
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from threading import BoundedSemaphore
 
 from fastapi import BackgroundTasks, FastAPI
 
+from agent import progress
 from agent.main import model
 from agent.queue import carry_on
 
 # Each claim uses one database connection while the agent works on it
-SLOTS = BoundedSemaphore(3)
+SLOTS = BoundedSemaphore(progress.POOL_SIZE)
 
-app = FastAPI(title="UnderCover Agent")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+    progress.pool()
+    yield
+    progress.pool().close()
+
+
+app = FastAPI(title="UnderCover Agent", lifespan=lifespan)
 
 
 def resume(claim_id: str) -> None:

@@ -120,6 +120,12 @@ runs = Table(
     created("started_at"),
     Column("finished_at", UtcTime),
 )
+run_claims = Table(
+    "run_claims",
+    metadata,
+    Column("run_id", Integer, primary_key=True),
+    Column("claim_id", Text, primary_key=True),
+)
 todos = Table(
     "todos",
     metadata,

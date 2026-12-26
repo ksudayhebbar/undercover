@@ -64,17 +64,17 @@ Six phases, each building on the last. The payout rules and the tracing come fir
 ## Phase 5: Work survives a restart
 
 - Runs carry on with stopped and signed-off claims first, then finish a stopped run; advisory locks; the claims each run has worked are stored, so its cap holds after a restart
-- [ ] pytest: a claim stopped partway carries on from its last step with the same thread and attempts, and one decision
-- [ ] pytest: a stop between recording a decision and saving the checkpoint still gives one decision and one payment
-- [ ] pytest: a claim that fails with an error starts afresh on a new thread
-- [ ] pytest: a stopped run is finished by the next one, within its cap; a claim locked elsewhere is skipped
-- [ ] Live: a run killed after a claim's first steps carries on with the same thread, unchanged attempts and one decision
+- [x] pytest: a claim stopped partway carries on from its last step with the same thread and attempts, and one decision
+- [x] pytest: a stop between recording a decision and saving the checkpoint still gives one decision and one payment
+- [x] pytest: a claim that fails with an error starts afresh on a new thread
+- [x] pytest: a stopped run is finished by the next one, within its cap; a claim locked elsewhere is skipped
+- [x] Live: a run killed after a claim's first steps carries on with the same thread, unchanged attempts and one decision
 
 ## Phase 6: Live trial and docs
 
-- [ ] After `npm run seed`, `uv run -m agent --cap 5` on the default model works five claims, and one over the limit waits
-- [ ] Signed off on the dashboard through the Playwright MCP server, it shows as paid within five seconds, with the handler and the time
-- [ ] During the run, `pg_stat_activity` shows no more than 12 connections for the user postgres
-- [ ] Langfuse's API shows traces from before and after the sign-off in the held claim's session
-- [ ] `docs/SPEC.md` (working the queue only, not its Rules), `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md` where it describes the agent's parts, and `docs/STATUS.md` are up to date
-- [ ] `npm run check` is green with `.env` moved out of the way
+- [x] After `npm run seed`, `uv run -m agent --cap 5` on the default model works five claims, and one over the limit waits
+- [x] Signed off on the dashboard through the Playwright MCP server, it shows as paid within five seconds, with the handler and the time
+- [x] During the run, `pg_stat_activity` shows no more than 12 connections for the user postgres
+- [x] Langfuse's API shows traces from before and after the sign-off in the held claim's session
+- [x] `docs/SPEC.md` (working the queue only, not its Rules), `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md` where it describes the agent's parts, and `docs/STATUS.md` are up to date
+- [x] `npm run check` is green with `.env` moved out of the way

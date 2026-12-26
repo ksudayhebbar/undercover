@@ -83,3 +83,11 @@ def test_a_decided_claim_cannot_be_released_or_decided_differently(client):
 
 def test_a_waiting_claim_cannot_be_released(client):
     assert client.post("/api/claims/CLM-1002/release").status_code == 409
+
+
+def test_a_run_keeps_the_claims_it_worked(client):
+    run_id = client.post("/api/runs", json={"cap": 2}).json()["run_id"]
+    for claim_id in ("CLM-1002", "CLM-1001", "CLM-1002"):
+        body = {"claim_id": claim_id}
+        assert client.post(f"/api/runs/{run_id}/claims", json=body).is_success
+    assert client.get("/api/runs/current").json()["worked"] == ["CLM-1001", "CLM-1002"]

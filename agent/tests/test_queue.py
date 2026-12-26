@@ -102,7 +102,7 @@ def test_the_queue_tools_report_and_refuse(api):
     assert saved == "To-do list saved, 2 items."
     api.post("/api/claims/CLM-1002/start")
     refused = tools["work_claim"].invoke({"claim_id": "CLM-1002"})
-    assert refused == "CLM-1002: refused, it is not waiting."
+    assert refused == "Not waiting. CLM-1002: in progress"
     assert run.worked == set()
 
 

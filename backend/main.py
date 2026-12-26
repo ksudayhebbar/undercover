@@ -11,7 +11,17 @@ from uuid import uuid4
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import Connection, Table, delete, func, insert, select, update
+from sqlalchemy import (
+    Connection,
+    RowMapping,
+    Table,
+    delete,
+    func,
+    insert,
+    select,
+    tuple_,
+    update,
+)
 
 from backend import db, payout
 
@@ -75,6 +85,10 @@ class Todos(BaseModel):
     todos: list[Todo]
 
 
+class RunClaim(BaseModel):
+    claim_id: str
+
+
 class Finish(BaseModel):
     summary: str
 
@@ -86,12 +100,39 @@ def row(conn: Connection, table: Table, claim_id: str) -> dict[str, Any] | None:
     return dict(found) if found else None
 
 
-def find_claim(conn: Connection, claim_id: str) -> dict[str, Any]:
-    """Return a claim with its status, or raise a 404."""
-    found = row(conn, db.claims, claim_id)
+def claim_from(claim: RowMapping) -> dict[str, Any]:
+    """Return a claim's data with its status."""
+    return {**claim["data"], "status": claim["status"]}
+
+
+def find_claim(conn: Connection, claim_id: str, lock: bool = False) -> dict[str, Any]:
+    """Return a claim with its status, or raise a 404. A lock holds it until the
+    request ends, so two requests can't both act on it."""
+    query = select(db.claims).where(db.claims.c.claim_id == claim_id)
+    found = conn.execute(query.with_for_update() if lock else query).mappings().first()
     if not found:
         raise HTTPException(404, f"No claim {claim_id}")
-    return {**found["data"], "status": found["status"]}
+    return claim_from(found)
+
+
+def claim_in(conn: Connection, claim_id: str, status: str) -> dict[str, Any]:
+    """Lock and return a claim, or raise a 409 unless it is in the given status."""
+    claim = find_claim(conn, claim_id, lock=True)
+    require_status(claim, status)
+    return claim
+
+
+def require_status(claim: dict[str, Any], status: str) -> None:
+    """Raise a 409 unless the claim is in the given status."""
+    if claim["status"] != status:
+        problem = f"Claim {claim['claim_id']} is {claim['status']}, not {status}"
+        raise HTTPException(409, problem)
+
+
+def update_claim(conn: Connection, claim_id: str, **values: Any) -> dict[str, Any]:
+    """Change a claim and return it."""
+    query = update(db.claims).where(db.claims.c.claim_id == claim_id).values(**values)
+    return claim_from(conn.execute(query.returning(db.claims)).mappings().one())
 
 
 @app.get("/api/health", operation_id="health")
@@ -133,19 +174,50 @@ def list_claims(conn: Db) -> list[dict[str, Any]]:
 @app.get("/api/claims/{claim_id}", operation_id="get_claim")
 def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
     """Get a claim in full, with its policy, plan, customer and decision."""
-    claim = find_claim(conn, claim_id)
-    policy = db.record(conn, "policy", claim["policy_id"])
+    found = claim_so_far(conn, claim_id)
+    claim = found["claim"]
+    keys = [("policy", claim["policy_id"]), ("customer", claim["customer_id"])]
+    query = select(db.records).where(
+        tuple_(db.records.c.kind, db.records.c.id).in_(keys)
+        | db.records.c.kind.in_(["plan", "add_on", "company"])
+    )
+    records = {(r.kind, r.id): r.data for r in conn.execute(query)}
+    policy = records["policy", claim["policy_id"]]
     return {
-        "claim": claim,
+        **found,
         "policy": policy,
-        "plan": db.record(conn, "plan", policy["plan"]),
-        "add_ons": [db.record(conn, "add_on", a) for a in policy["add_ons"]],
-        "customer": db.record(conn, "customer", claim["customer_id"]),
-        "approval_limit": db.approval_limit(conn),
-        "decision": row(conn, db.decisions, claim_id),
-        "sign_off": row(conn, db.sign_offs, claim_id),
-        "payment": row(conn, db.payments, claim_id),
+        "plan": records["plan", policy["plan"]],
+        "add_ons": [records["add_on", add_on] for add_on in policy["add_ons"]],
+        "customer": records["customer", claim["customer_id"]],
+        "approval_limit": records["company", "company"]["payout_approval_limit"],
     }
+
+
+def claim_so_far(conn: Connection, claim_id: str) -> dict[str, Any]:
+    """Return a claim with its decision, sign-off and payment, each None until made.
+    One query, so the claim's status always matches the rest."""
+    tables = {
+        "decision": db.decisions,
+        "sign_off": db.sign_offs,
+        "payment": db.payments,
+    }
+    columns = [c.label(f"{name}.{c.name}") for name, t in tables.items() for c in t.c]
+    joined = db.claims
+    for table in tables.values():
+        joined = joined.outerjoin(table, table.c.claim_id == db.claims.c.claim_id)
+    query = select(db.claims, *columns).select_from(joined)
+    found = (
+        conn.execute(query.where(db.claims.c.claim_id == claim_id)).mappings().first()
+    )
+    if not found:
+        raise HTTPException(404, f"No claim {claim_id}")
+    made = {
+        name: {c.name: found[f"{name}.{c.name}"] for c in table.c}
+        if found[f"{name}.claim_id"]
+        else None
+        for name, table in tables.items()
+    }
+    return {"claim": claim_from(found), **made}
 
 
 def sections(document: Document) -> dict[str, dict[str, str]]:
@@ -191,33 +263,6 @@ def get_instructions() -> dict[str, str]:
     }
 
 
-def lock_claim(conn: Connection, claim_id: str) -> None:
-    """Hold a claim until the request ends, so two requests can't both act on it."""
-    query = select(db.claims.c.claim_id).where(db.claims.c.claim_id == claim_id)
-    conn.execute(query.with_for_update())
-
-
-def require_status(conn: Connection, claim_id: str, status: str) -> None:
-    """Raise a 409 unless the claim is in the given status."""
-    current = find_claim(conn, claim_id)["status"]
-    if current != status:
-        raise HTTPException(409, f"Claim {claim_id} is {current}, not {status}")
-
-
-def set_thread(conn: Connection, claim_id: str, thread_id: str | None) -> None:
-    conn.execute(
-        update(db.claims)
-        .where(db.claims.c.claim_id == claim_id)
-        .values(thread_id=thread_id)
-    )
-
-
-def set_status(conn: Connection, claim_id: str, status: str) -> None:
-    conn.execute(
-        update(db.claims).where(db.claims.c.claim_id == claim_id).values(status=status)
-    )
-
-
 @app.post("/api/claims/{claim_id}/payout", operation_id="work_out_payout")
 def work_out_payout(claim_id: str, loss: payout.Loss, conn: Db) -> payout.Payout:
     """Work out the payout on a claim with the payout rules, step by step."""
@@ -228,18 +273,16 @@ def work_out_payout(claim_id: str, loss: payout.Loss, conn: Db) -> payout.Payout
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
 def start_claim(claim_id: str, conn: Db) -> dict[str, str]:
     """Mark a waiting claim as in progress, on a new thread for the agent."""
-    lock_claim(conn, claim_id)
-    require_status(conn, claim_id, "waiting")
+    claim_in(conn, claim_id, "waiting")
     thread_id = f"{claim_id}-{uuid4().hex[:8]}"
-    set_status(conn, claim_id, "in_progress")
-    set_thread(conn, claim_id, thread_id)
+    update_claim(conn, claim_id, status="in_progress", thread_id=thread_id)
     return {"status": "in_progress", "thread_id": thread_id}
 
 
 @app.post("/api/claims/{claim_id}/release", operation_id="release_claim")
 def release_claim(claim_id: str, conn: Db) -> dict[str, str]:
     """Put a failed claim back in the queue, or leave it for a handler."""
-    require_status(conn, claim_id, "in_progress")
+    claim_in(conn, claim_id, "in_progress")
     attempts = conn.execute(
         update(db.claims)
         .where(db.claims.c.claim_id == claim_id)
@@ -248,56 +291,48 @@ def release_claim(claim_id: str, conn: Db) -> dict[str, str]:
     ).scalar_one()
     decided = row(conn, db.decisions, claim_id)
     status = "waiting" if attempts < MAX_ATTEMPTS and not decided else "needs_handler"
-    set_status(conn, claim_id, status)
-    set_thread(conn, claim_id, None)
+    update_claim(conn, claim_id, status=status, thread_id=None)
     return {"status": status}
 
 
 @app.post("/api/claims/{claim_id}/decision", operation_id="record_decision")
 def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, Any]:
     """Record the decision on a claim in progress; the same decision again is done."""
-    lock_claim(conn, claim_id)
+    claim = find_claim(conn, claim_id, lock=True)
     payout = round(decision.payout, 2) if decision.decision == "approve" else 0
     recorded = row(conn, db.decisions, claim_id)
     if recorded:
         if (recorded["decision"], recorded["payout"]) != (decision.decision, payout):
             raise HTTPException(409, f"Claim {claim_id} already has a decision")
-        return find_claim(conn, claim_id)
-    require_status(conn, claim_id, "in_progress")
+        return claim
+    require_status(claim, "in_progress")
     values = {**decision.model_dump(), "payout": payout}
     conn.execute(insert(db.decisions).values(claim_id=claim_id, **values))
     if decision.decision != "approve":
-        set_status(conn, claim_id, "decided")
-    elif payout > db.approval_limit(conn):
-        set_status(conn, claim_id, "awaiting_sign_off")
-    return find_claim(conn, claim_id)
-
-
-def approved_payout(conn: Connection, claim_id: str) -> float:
-    """Return the payout of an approved claim, or raise a 409."""
-    found = row(conn, db.decisions, claim_id)
-    if not found or found["decision"] != "approve":
-        raise HTTPException(409, f"Claim {claim_id} has no approval to pay")
-    return found["payout"]
+        return update_claim(conn, claim_id, status="decided")
+    if payout > db.approval_limit(conn):
+        return update_claim(conn, claim_id, status="awaiting_sign_off")
+    return claim
 
 
 @app.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
 def pay_claim(claim_id: str, payment: Payment, conn: Db) -> dict[str, Any]:
     """Pay the approved payout on a claim once; over the limit it needs sign-off."""
-    lock_claim(conn, claim_id)
-    approved = approved_payout(conn, claim_id)
-    if payment.amount != approved:
-        raise HTTPException(400, f"The approved payout is {approved:.2f}")
-    if row(conn, db.payments, claim_id):
-        return find_claim(conn, claim_id)
-    signed = row(conn, db.sign_offs, claim_id)
-    if approved > db.approval_limit(conn) and not signed:
+    claim = find_claim(conn, claim_id, lock=True)
+    found = claim_so_far(conn, claim_id)
+    decision, signed = found["decision"], found["sign_off"]
+    if not decision or decision["decision"] != "approve":
+        raise HTTPException(409, f"Claim {claim_id} has no approval to pay")
+    if payment.amount != decision["payout"]:
+        raise HTTPException(400, f"The approved payout is {decision['payout']:.2f}")
+    if found["payment"]:
+        return claim
+    if not signed and payment.amount > db.approval_limit(conn):
         raise HTTPException(403, "This payout is over the limit and needs sign-off")
-    require_status(conn, claim_id, "in_progress")
-    values = {**(signed or {}), "claim_id": claim_id, "amount": approved}
+    require_status(claim, "in_progress")
+    values = {**(signed or {}), "claim_id": claim_id, "amount": payment.amount}
     conn.execute(insert(db.payments).values(values))
-    set_status(conn, claim_id, "decided")
-    return find_claim(conn, claim_id)
+    return update_claim(conn, claim_id, status="decided")
 
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
@@ -305,8 +340,7 @@ def sign_off(
     claim_id: str, sign_off: SignOff, conn: Db, background: BackgroundTasks
 ) -> dict[str, Any]:
     """Sign off a payout over the limit as a handler, for the agent to pay."""
-    lock_claim(conn, claim_id)
-    require_status(conn, claim_id, "awaiting_sign_off")
+    claim_in(conn, claim_id, "awaiting_sign_off")
     handler = db.record(conn, "handler", sign_off.handler_id)
     if not handler or not handler["can_approve_over_limit"]:
         raise HTTPException(403, f"{sign_off.handler_id} cannot sign off payouts")
@@ -315,10 +349,9 @@ def sign_off(
             claim_id=claim_id, signed_off_by=sign_off.handler_id
         )
     )
-    set_status(conn, claim_id, "in_progress")
     # Runs after the sign-off is committed and the response is sent
     background.add_task(call_agent, claim_id)
-    return find_claim(conn, claim_id)
+    return update_claim(conn, claim_id, status="in_progress")
 
 
 def call_agent(claim_id: str) -> None:
@@ -378,6 +411,12 @@ def find_run(conn: Connection, run_id: int) -> dict[str, Any]:
     return dict(found)
 
 
+def worked_by(conn: Connection, run_id: int) -> list[str]:
+    """Return the ids of the claims a run has worked."""
+    query = select(db.run_claims.c.claim_id).where(db.run_claims.c.run_id == run_id)
+    return list(conn.scalars(query.order_by(db.run_claims.c.claim_id)))
+
+
 @app.post("/api/runs", operation_id="start_run")
 def start_run(new_run: NewRun, conn: Db) -> dict[str, int]:
     """Start a run of the agent over the queue, capped at a number of claims."""
@@ -399,6 +438,16 @@ def set_todos(run_id: int, todos: Todos, conn: Db) -> dict[str, str]:
     return {"status": "recorded"}
 
 
+@app.post("/api/runs/{run_id}/claims", operation_id="add_run_claim")
+def add_run_claim(run_id: int, claim: RunClaim, conn: Db) -> dict[str, str]:
+    """Record that a run is working a claim, which counts towards its cap once."""
+    find_run(conn, run_id)
+    if claim.claim_id not in worked_by(conn, run_id):
+        values = {"run_id": run_id, "claim_id": claim.claim_id}
+        conn.execute(insert(db.run_claims).values(values))
+    return {"status": "recorded"}
+
+
 @app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
 def finish_run(run_id: int, finish: Finish, conn: Db) -> dict[str, str]:
     """Finish a run with a short summary for the handlers."""
@@ -413,7 +462,7 @@ def finish_run(run_id: int, finish: Finish, conn: Db) -> dict[str, str]:
 
 @app.get("/api/runs/current", operation_id="get_current_run")
 def get_current_run(conn: Db) -> dict[str, Any] | None:
-    """Get the latest run with its to-do list, or null before the first run."""
+    """Get the latest run with its to-dos and claims, or null before the first run."""
     run_id = conn.scalar(select(func.max(db.runs.c.run_id)))
     if run_id is None:
         return None
@@ -423,4 +472,5 @@ def get_current_run(conn: Db) -> dict[str, Any] | None:
         .order_by(db.todos.c.position)
     )
     todos = [dict(found) for found in rows.mappings()]
-    return {**find_run(conn, run_id), "todos": todos}
+    worked = worked_by(conn, run_id)
+    return {**find_run(conn, run_id), "todos": todos, "worked": worked}

@@ -2,11 +2,15 @@
 agent, putting failed claims back in the queue."""
 
 from collections.abc import Callable
+from contextvars import Context
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict
 
 from langchain.agents import create_agent
+from langchain.agents.middleware.types import InputAgentState
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import HumanMessage
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, tool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
@@ -65,6 +69,16 @@ def carry_on(claim_id: str, make_model: ModelFactory) -> str:
             if thread["claim_id"] == claim_id:
                 return work_thread(thread, make_model, checkpointer)
     return outcome(claim_id)
+
+
+def carry_on_all(make_model: ModelFactory) -> dict[str, str]:
+    """Pick up every claim that was stopped, or signed off while the agent was away."""
+    results = {}
+    for thread in call("GET", "/api/threads"):
+        claim_id = thread["claim_id"]
+        results[claim_id] = carry_on(claim_id, make_model)
+        print(f"Carried on with {results[claim_id]}", flush=True)
+    return results
 
 
 def work_thread(
@@ -130,9 +144,11 @@ def queue_tools(run: Run, make_model: ModelFactory) -> list[BaseTool]:
         if claim_id not in run.worked and len(run.worked) >= run.cap:
             return f"{claim_id}: refused, the run has reached its cap of {run.cap}."
         if claim_id not in {c["claim_id"] for c in waiting()}:
-            return f"{claim_id}: refused, it is not waiting."
+            return f"Not waiting. {outcome(claim_id)}"
+        call("POST", f"/api/runs/{run.run_id}/claims", {"claim_id": claim_id})
         run.worked.add(claim_id)
-        return work_safely(claim_id, make_model)
+        # A context of its own, or LangGraph would save the claim as part of the run
+        return Context().run(work_safely, claim_id, make_model)
 
     @tool
     def check_queue() -> str:
@@ -152,20 +168,45 @@ def queue_tools(run: Run, make_model: ModelFactory) -> list[BaseTool]:
     return [list_waiting_claims, write_todos, work_claim, check_queue, finish_run]
 
 
+def current_run(cap: int) -> Run:
+    """Return the run that was stopped, with its own cap, or start a new one."""
+    found = call("GET", "/api/runs/current")
+    if not found or found["finished_at"]:
+        return Run(call("POST", "/api/runs", {"cap": cap})["run_id"], cap)
+    print(f"Finishing run {found['run_id']}, which was stopped.", flush=True)
+    return Run(found["run_id"], found["cap"], set(found["worked"]))
+
+
 def run_queue(cap: int, make_model: ModelFactory = model) -> str:
-    """Work the waiting claims, up to the cap, and return the run's summary."""
-    run = Run(call("POST", "/api/runs", {"cap": cap})["run_id"], cap)
+    """Work the waiting claims, up to the cap, and return the run's summary. A run that
+    was stopped is finished instead of starting another."""
+    with progress.saved("run") as checkpointer:
+        if not checkpointer:
+            print("Another run is working the queue.", flush=True)
+            return ""
+        return work_run(current_run(cap), make_model, checkpointer)
+
+
+def work_run(
+    run: Run, make_model: ModelFactory, checkpointer: BaseCheckpointSaver[str]
+) -> str:
+    """Work a run from its start, or from where it stopped, and return its summary."""
     agent = create_agent(
         make_model(),
         tools=queue_tools(run, make_model),
         system_prompt=instructions("queue"),
         middleware=middleware(),
+        checkpointer=checkpointer,
     )
+    config: RunnableConfig = {
+        "configurable": {"thread_id": f"run-{run.run_id}"},
+        "recursion_limit": STEP_LIMIT,
+    }
+    begun = agent.get_state(config).created_at
+    start: InputAgentState = {"messages": [HumanMessage("Please work the queue.")]}
     reply = ""
     for chunk in agent.stream(
-        {"messages": [{"role": "user", "content": "Please work the queue."}]},
-        config={"recursion_limit": STEP_LIMIT},
-        stream_mode="updates",
+        None if begun else start, config, stream_mode="updates", durability="sync"
     ):
         for update in chunk.values():
             for message in (update or {}).get("messages", []):

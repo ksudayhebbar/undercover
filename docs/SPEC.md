@@ -21,6 +21,10 @@ Our goal is to handle claims straight through, as accurately as our handlers do.
 
 One run of the agent works the whole queue, or a capped number of claims, and finishes with a short summary for the handlers. It plans its work as a to-do list and hands each claim to a fresh helper. A claim that fails before it is decided goes back in the queue once; a claim that fails twice is left for a handler. No claim is ever decided or paid twice.
 
+When a payout needs a handler's sign-off, the agent stops and waits, keeping everything it has worked out. Once a handler signs off, the agent picks the claim up and pays it, and the payment records who signed off and when. If the agent isn't running at that moment, it picks the claim up the next time it runs. A handler can only sign off for now, not reject.
+
+If the agent is stopped partway through a claim, it carries on from where it got to the next time it runs, and that doesn't count as a new attempt. A run that was stopped is finished by the next one.
+
 ## What the team needs to see
 
 - The queue, with where each claim stands: waiting, in progress, waiting for sign-off, decided or left for a handler.

@@ -4,6 +4,9 @@ import { StatusBadge } from "./StatusBadge";
 import { Steps } from "./Steps";
 import { usePolling } from "./usePolling";
 
+// A signed-off payment should show within seconds
+const CLAIM_POLL_MS = 1000;
+
 function PaymentLine({
   decision,
   detail,
@@ -66,6 +69,7 @@ function DecisionPanel({
 export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
   const { data: detail, error } = usePolling<ClaimDetail>(
     `/api/claims/${claimId}`,
+    CLAIM_POLL_MS,
   );
 
   if (error) return <p className="error">Could not load {claimId}.</p>;

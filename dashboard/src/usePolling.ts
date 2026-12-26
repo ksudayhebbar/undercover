@@ -8,7 +8,7 @@ export interface Polled<T> {
   error: string | undefined;
 }
 
-export function usePolling<T>(path: string): Polled<T> {
+export function usePolling<T>(path: string, every = POLL_MS): Polled<T> {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string>();
 
@@ -27,12 +27,12 @@ export function usePolling<T>(path: string): Polled<T> {
         });
     };
     load();
-    const timer = setInterval(load, POLL_MS);
+    const timer = setInterval(load, every);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [path]);
+  }, [path, every]);
 
   return { data, error };
 }
