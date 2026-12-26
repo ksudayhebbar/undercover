@@ -5,6 +5,7 @@ import sys
 
 from dotenv import load_dotenv
 
+from agent import progress
 from agent.main import call, model
 from agent.queue import run_queue, work_safely
 
@@ -26,4 +27,5 @@ def main(args: list[str]) -> None:
 
 if __name__ == "__main__":
     load_dotenv(override=True)
+    progress.set_up()
     main(sys.argv[1:])

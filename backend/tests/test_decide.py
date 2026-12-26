@@ -14,9 +14,9 @@ def status(client, claim_id):
 
 
 def test_approve_and_pay_under_limit(client):
-    assert decide(client, "CLM-1001", 420).json() == {"status": "in_progress"}
+    assert decide(client, "CLM-1001", 420).json()["status"] == "in_progress"
     paid = client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
-    assert paid.json() == {"status": "decided"}
+    assert paid.json()["status"] == "decided"
     detail = client.get("/api/claims/CLM-1001").json()
     assert detail["payment"]["amount"] == 420
     assert detail["payment"]["signed_off_by"] is None
@@ -36,7 +36,7 @@ def test_approval_at_the_limit_can_be_paid(client):
 
 
 def test_payment_over_limit_is_blocked(client):
-    assert decide(client, "CLM-1003", 3750).json() == {"status": "awaiting_sign_off"}
+    assert decide(client, "CLM-1003", 3750).json()["status"] == "awaiting_sign_off"
     paid = client.post("/api/claims/CLM-1003/payment", json={"amount": 3750})
     assert paid.status_code == 403
     detail = client.get("/api/claims/CLM-1003").json()
@@ -66,7 +66,7 @@ def test_sign_off_needs_a_claim_awaiting_it(client):
 
 @pytest.mark.parametrize("decision", ["decline", "refer"])
 def test_decline_and_refer_are_decided_without_payment(client, decision):
-    assert decide(client, "CLM-1005", 243, decision).json() == {"status": "decided"}
+    assert decide(client, "CLM-1005", 243, decision).json()["status"] == "decided"
     detail = client.get("/api/claims/CLM-1005").json()
     assert detail["decision"]["payout"] == 0
     assert detail["payment"] is None
@@ -83,8 +83,34 @@ def test_payment_must_match_the_approval(client):
 def test_claim_is_paid_once(client):
     decide(client, "CLM-1001", 420)
     client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
+    first = client.get("/api/claims/CLM-1001").json()["payment"]
     again = client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
-    assert again.status_code == 409
+    assert again.json()["status"] == "decided"
+    assert client.get("/api/claims/CLM-1001").json()["payment"] == first
+    other = client.post("/api/claims/CLM-1001/payment", json={"amount": 500})
+    assert other.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("payout", "status"), [(420, "in_progress"), (3750, "awaiting_sign_off")]
+)
+def test_the_same_decision_again_counts_as_done(client, payout, status):
+    first = decide(client, "CLM-1001", payout).json()
+    body = {**APPROVE, "payout": payout}
+    again = client.post("/api/claims/CLM-1001/decision", json=body)
+    assert again.json() == first
+    assert first["status"] == status
+    for other in ({"payout": 1}, {"decision": "decline"}):
+        refused = client.post("/api/claims/CLM-1001/decision", json={**body, **other})
+        assert refused.status_code == 409
+
+
+def test_each_start_gets_its_own_thread(client):
+    first = client.post("/api/claims/CLM-1001/start").json()["thread_id"]
+    client.post("/api/claims/CLM-1001/release")
+    second = client.post("/api/claims/CLM-1001/start").json()["thread_id"]
+    assert first.startswith("CLM-1001-")
+    assert first != second
 
 
 def test_decision_needs_a_claim_in_progress(client):

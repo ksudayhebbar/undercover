@@ -71,24 +71,14 @@ def test_release_after_an_approval_leaves_it_for_a_handler(client):
     assert paid.status_code == 409
 
 
-def test_a_decided_claim_cannot_be_released_or_decided_again(client):
+def test_a_decided_claim_cannot_be_released_or_decided_differently(client):
     client.post("/api/claims/CLM-1005/start")
     client.post("/api/claims/CLM-1005/decision", json=DECISION)
     assert client.post("/api/claims/CLM-1005/release").status_code == 409
-    again = client.post("/api/claims/CLM-1005/decision", json=DECISION)
+    other = {**DECISION, "decision": "refer"}
+    again = client.post("/api/claims/CLM-1005/decision", json=other)
     assert again.status_code == 409
     assert status(client, "CLM-1005") == "decided"
-
-
-def test_an_approval_cannot_be_recorded_twice(client):
-    client.post("/api/claims/CLM-1001/start")
-    approval = {**DECISION, "decision": "approve", "payout": 420}
-    client.post("/api/claims/CLM-1001/decision", json=approval)
-    again = client.post("/api/claims/CLM-1001/decision", json=approval)
-    assert again.status_code == 409
-    client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
-    paid = client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
-    assert paid.status_code == 409
 
 
 def test_a_waiting_claim_cannot_be_released(client):

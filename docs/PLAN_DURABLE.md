@@ -48,9 +48,9 @@ Six phases, each building on the last. The payout rules and the tracing come fir
 - The graph above, with `PostgresSaver` and `durability="sync"`; `pay_claim` leaves the agent's tools and `claim.md`
 - What the middleware did: retries on model calls and dropped connections, refusals returned to the model, every step recorded, at most 30 model calls
 - `start_claim` returns the thread; repeats of a decision or payment count as done
-- [ ] pytest, stub model: under the limit pays; over the limit pauses unpaid; decline and refer end without paying
-- [ ] pytest: a refusal reaches the model; the 31st model call fails the claim; the count carries across a resume
-- [ ] pytest: a repeated decision or payment returns the claim, and a different decision is a 409
+- [x] pytest, stub model: under the limit pays; over the limit pauses unpaid; decline and refer end without paying
+- [x] pytest: a refusal reaches the model; the 31st model call fails the claim; the count carries across a resume
+- [x] pytest: a repeated decision or payment returns the claim, and a different decision is a 409
 
 ## Phase 4: A sign-off picks the claim back up
 

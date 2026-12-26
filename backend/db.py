@@ -66,6 +66,7 @@ claims = Table(
     Column("position", Integer, nullable=False),
     Column("status", Text, nullable=False),
     Column("attempts", Integer, nullable=False, default=0),
+    Column("thread_id", Text),
     Column("data", JSON, nullable=False),
 )
 records = Table(

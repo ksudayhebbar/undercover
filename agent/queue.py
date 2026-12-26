@@ -4,13 +4,13 @@ agent, putting failed claims back in the queue."""
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal, TypedDict
-from uuid import uuid4
 
 from langchain.agents import create_agent
 from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool, tool
+from langgraph.checkpoint.base import BaseCheckpointSaver
 
-from agent import claim
+from agent import claim, progress
 from agent.main import call, instructions, middleware, model, refusal, request, steps
 
 STEP_LIMIT = 1000
@@ -44,17 +44,24 @@ def outcome(claim_id: str) -> str:
     return f"{claim_id}: {decision['decision']} ${decision['payout']:,.2f}, {where}"
 
 
-def start(claim_id: str) -> str | None:
-    """Mark a claim in progress, or say why it can't be worked."""
-    started = request("POST", f"/api/claims/{claim_id}/start")
-    return f"{claim_id}: {refusal(started)}" if started.is_error else None
+def work_thread(claim_id: str, thread_id: str, make_model: ModelFactory) -> str:
+    """Work a claim in progress on its thread. A claim that fails, or that the agent
+    leaves in progress, goes back in the queue or is left for a handler."""
+    with progress.saved(thread_id) as checkpointer:
+        if not checkpointer:
+            return f"{claim_id}: already being worked"
+        return work_saved(claim_id, thread_id, make_model, checkpointer)
 
 
-def work_started(claim_id: str, make_model: ModelFactory) -> str:
-    """Work a claim in progress with a fresh claim agent. A claim that fails, or that
-    the agent leaves in progress, goes back in the queue or is left for a handler."""
+def work_saved(
+    claim_id: str,
+    thread_id: str,
+    make_model: ModelFactory,
+    checkpointer: BaseCheckpointSaver[str],
+) -> str:
+    """Work a claim on a thread this process holds."""
     try:
-        reply = claim.work(claim_id, f"{claim_id}-{uuid4().hex[:8]}", make_model())
+        reply = claim.work(claim_id, thread_id, make_model(), checkpointer)
         problem = f"the agent stopped before finishing: {reply}"
     except Exception as error:  # one bad claim must never stop the run
         problem = f"{type(error).__name__}: {error}"
@@ -67,7 +74,10 @@ def work_started(claim_id: str, make_model: ModelFactory) -> str:
 
 def work_safely(claim_id: str, make_model: ModelFactory) -> str:
     """Start a claim and work it with a fresh claim agent."""
-    return start(claim_id) or work_started(claim_id, make_model)
+    started = request("POST", f"/api/claims/{claim_id}/start")
+    if started.is_error:
+        return f"{claim_id}: {refusal(started)}"
+    return work_thread(claim_id, started.json()["thread_id"], make_model)
 
 
 def missed(run: Run) -> list[str]:
@@ -106,11 +116,11 @@ def queue_tools(run: Run, make_model: ModelFactory) -> list[BaseTool]:
         line: the decision and payout, or what went wrong."""
         if claim_id not in run.worked and len(run.worked) >= run.cap:
             return f"{claim_id}: refused, the run has reached its cap of {run.cap}."
-        refused = start(claim_id)
-        if refused:
-            return refused
+        started = request("POST", f"/api/claims/{claim_id}/start")
+        if started.is_error:
+            return f"{claim_id}: {refusal(started)}"
         run.worked.add(claim_id)
-        return work_started(claim_id, make_model)
+        return work_thread(claim_id, started.json()["thread_id"], make_model)
 
     @tool
     def check_queue() -> str:

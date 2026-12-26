@@ -36,7 +36,7 @@ def test_a_capped_run_leaves_the_rest_waiting(api, capsys):
     models = factory(
         runner("CLM-1001", "CLM-1002", "CLM-1003"),
         decide("CLM-1001"),
-        decide("CLM-1002", "decline", 0.0, pay=False),
+        decide("CLM-1002", "decline", 0.0),
     )
     assert queue.run_queue(2, models) == "Worked the claims."
     found = statuses(api)

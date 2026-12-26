@@ -5,6 +5,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -183,11 +184,25 @@ def get_instructions() -> dict[str, str]:
     }
 
 
+def lock_claim(conn: Connection, claim_id: str) -> None:
+    """Hold a claim until the request ends, so two requests can't both act on it."""
+    query = select(db.claims.c.claim_id).where(db.claims.c.claim_id == claim_id)
+    conn.execute(query.with_for_update())
+
+
 def require_status(conn: Connection, claim_id: str, status: str) -> None:
     """Raise a 409 unless the claim is in the given status."""
     current = find_claim(conn, claim_id)["status"]
     if current != status:
         raise HTTPException(409, f"Claim {claim_id} is {current}, not {status}")
+
+
+def set_thread(conn: Connection, claim_id: str, thread_id: str | None) -> None:
+    conn.execute(
+        update(db.claims)
+        .where(db.claims.c.claim_id == claim_id)
+        .values(thread_id=thread_id)
+    )
 
 
 def set_status(conn: Connection, claim_id: str, status: str) -> None:
@@ -205,10 +220,13 @@ def work_out_payout(claim_id: str, loss: payout.Loss, conn: Db) -> payout.Payout
 
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
 def start_claim(claim_id: str, conn: Db) -> dict[str, str]:
-    """Mark a waiting claim as in progress."""
+    """Mark a waiting claim as in progress, on a new thread for the agent."""
+    lock_claim(conn, claim_id)
     require_status(conn, claim_id, "waiting")
+    thread_id = f"{claim_id}-{uuid4().hex[:8]}"
     set_status(conn, claim_id, "in_progress")
-    return {"status": "in_progress"}
+    set_thread(conn, claim_id, thread_id)
+    return {"status": "in_progress", "thread_id": thread_id}
 
 
 @app.post("/api/claims/{claim_id}/release", operation_id="release_claim")
@@ -224,26 +242,28 @@ def release_claim(claim_id: str, conn: Db) -> dict[str, str]:
     decided = row(conn, db.decisions, claim_id)
     status = "waiting" if attempts < MAX_ATTEMPTS and not decided else "needs_handler"
     set_status(conn, claim_id, status)
+    set_thread(conn, claim_id, None)
     return {"status": status}
 
 
 @app.post("/api/claims/{claim_id}/decision", operation_id="record_decision")
-def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, str]:
-    """Record the decision on a claim in progress: approve, decline or refer."""
+def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, Any]:
+    """Record the decision on a claim in progress; the same decision again is done."""
+    lock_claim(conn, claim_id)
+    payout = round(decision.payout, 2) if decision.decision == "approve" else 0
+    recorded = row(conn, db.decisions, claim_id)
+    if recorded:
+        if (recorded["decision"], recorded["payout"]) != (decision.decision, payout):
+            raise HTTPException(409, f"Claim {claim_id} already has a decision")
+        return find_claim(conn, claim_id)
     require_status(conn, claim_id, "in_progress")
-    if row(conn, db.decisions, claim_id):
-        raise HTTPException(409, f"Claim {claim_id} already has a decision")
-    amount = round(decision.payout, 2) if decision.decision == "approve" else 0
-    values = {**decision.model_dump(), "payout": amount}
+    values = {**decision.model_dump(), "payout": payout}
     conn.execute(insert(db.decisions).values(claim_id=claim_id, **values))
     if decision.decision != "approve":
-        status = "decided"
-    elif amount > db.approval_limit(conn):
-        status = "awaiting_sign_off"
-    else:
-        status = "in_progress"
-    set_status(conn, claim_id, status)
-    return {"status": status}
+        set_status(conn, claim_id, "decided")
+    elif payout > db.approval_limit(conn):
+        set_status(conn, claim_id, "awaiting_sign_off")
+    return find_claim(conn, claim_id)
 
 
 def approved_payout(conn: Connection, claim_id: str) -> float:
@@ -255,22 +275,26 @@ def approved_payout(conn: Connection, claim_id: str) -> float:
 
 
 @app.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
-def pay_claim(claim_id: str, payment: Payment, conn: Db) -> dict[str, str]:
-    """Pay the approved payout on a claim; payouts over the limit need sign-off."""
+def pay_claim(claim_id: str, payment: Payment, conn: Db) -> dict[str, Any]:
+    """Pay the approved payout on a claim once; over the limit it needs sign-off."""
+    lock_claim(conn, claim_id)
     approved = approved_payout(conn, claim_id)
     if payment.amount != approved:
         raise HTTPException(400, f"The approved payout is {approved:.2f}")
+    if row(conn, db.payments, claim_id):
+        return find_claim(conn, claim_id)
     if approved > db.approval_limit(conn):
         raise HTTPException(403, "This payout is over the limit and needs sign-off")
     require_status(conn, claim_id, "in_progress")
     conn.execute(insert(db.payments).values(claim_id=claim_id, amount=approved))
     set_status(conn, claim_id, "decided")
-    return {"status": "decided"}
+    return find_claim(conn, claim_id)
 
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
 def sign_off(claim_id: str, sign_off: SignOff, conn: Db) -> dict[str, str]:
     """Sign off a payout over the limit as a handler, and pay it."""
+    lock_claim(conn, claim_id)
     require_status(conn, claim_id, "awaiting_sign_off")
     handler = db.record(conn, "handler", sign_off.handler_id)
     if not handler or not handler["can_approve_over_limit"]:

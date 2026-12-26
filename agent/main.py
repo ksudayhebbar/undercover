@@ -3,6 +3,7 @@ middleware that puts problems right."""
 
 import json
 import os
+from functools import lru_cache
 from typing import Any
 
 import httpx
@@ -28,15 +29,15 @@ class BackendError(Exception):
     """The backend refused a call."""
 
 
+@lru_cache
 def backend() -> httpx.Client:
-    """Return a client for the UnderCover backend."""
+    """Return the client for the UnderCover backend."""
     return httpx.Client(base_url=BACKEND_URL, timeout=30)
 
 
 def request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
     """Call the backend and return its response."""
-    with backend() as client:
-        return client.request(method, path, json=body)
+    return backend().request(method, path, json=body)
 
 
 def call(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
@@ -50,14 +51,6 @@ def call(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
 def refusal(response: httpx.Response) -> str:
     """Describe a response the backend refused."""
     return f"Refused ({response.status_code}): {response.json()['detail']}"
-
-
-def attempt(method: str, path: str, body: dict[str, Any]) -> str:
-    """Call the backend and tell the model what happened, refusals included."""
-    response = request(method, path, body)
-    if response.is_error:
-        return refusal(response)
-    return f"Done: {response.json()['status']}"
 
 
 def instructions(kind: str) -> str:
