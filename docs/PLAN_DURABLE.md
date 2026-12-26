@@ -13,7 +13,7 @@ Six phases, each building on the last. The payout rules and the tracing come fir
 - **One difference from the lab:** the lab has a `decide` node with structured output. We keep the `record_decision` tool, so the backend's refusals go back to the model, as the brief asks.
 - **Threads:** each attempt at a claim has a thread, such as `CLM-1008-ab12cd34`, made and stored by `start_claim`. Resuming uses the stored thread. Releasing a failed claim clears it, so the next attempt starts afresh. The same name is the Langfuse session.
 - **Sign-off:** a new `sign_offs` table holds who and when. `sign_off` saves it, moves the claim to `in_progress`, commits, and only then calls the agent's service in a background task. `pay_claim` refuses a payout over the limit that has no sign-off.
-- **Two processes, one claim:** a run and the service could both pick up the same claim. Whoever works a claim first takes a Postgres advisory lock on its thread. Postgres drops the lock when a process dies, so a crash never leaves a claim stuck. Runs are locked the same way.
+- **Two processes, one claim:** a run and the service could both pick up the same claim. Whoever works a claim first takes a Postgres advisory lock on its claim id. Postgres drops the lock when a process dies, so a crash never leaves a claim stuck. Runs are locked the same way.
 - **Repeats:** claim ids are primary keys for decisions, sign-offs and payments. The same decision or payment again returns the claim; a different one is a 409.
 - **Stopped or failed:** an exception releases the claim, as today. Ctrl-C or a kill releases nothing, so the claim stays `in_progress` with its thread and the next run carries on, with the attempts unchanged.
 - **Stopped runs:** the queue agent is saved with the same checkpointer. The next `uv run -m agent` first carries on with stopped and signed-off claims. If a run was left unfinished, it finishes that run under its original cap and does not start a second one.
@@ -57,9 +57,9 @@ Six phases, each building on the last. The payout rules and the tracing come fir
 - `sign_offs`, and the payment showing who signed off and when; `sign_off` no longer pays
 - `agent/service.py`: a FastAPI service on port 8002 with one operation, `resume_claim`, which answers at once and works in the background. `npm run dev` starts it. The backend calls it at `UNDERCOVER_AGENT`
 - Dashboard: "in progress" after a sign-off, then paid with the handler and the time
-- [ ] pytest: a sign-off resumes the claim and pays once; calling the service twice still pays once
-- [ ] pytest: the sign-off stands when the service can't be reached; paying over the limit without one is a 403
-- [ ] vitest for the changed views; Playwright test that a sign-off reaches a stand-in service on port 8003
+- [x] pytest: a sign-off resumes the claim and pays once; calling the service twice still pays once
+- [x] pytest: the sign-off stands when the service can't be reached; paying over the limit without one is a 403
+- [x] vitest for the changed views; Playwright test that a sign-off reaches a stand-in service on port 8003
 
 ## Phase 5: Work survives a restart
 

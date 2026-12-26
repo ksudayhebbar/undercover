@@ -92,7 +92,15 @@ payments = Table(
     Column("claim_id", Text, primary_key=True),
     money("amount"),
     Column("signed_off_by", Text),
+    Column("signed_off_at", UtcTime),
     created("paid_at"),
+)
+sign_offs = Table(
+    "sign_offs",
+    metadata,
+    Column("claim_id", Text, primary_key=True),
+    Column("signed_off_by", Text, nullable=False),
+    created("signed_off_at"),
 )
 steps = Table(
     "steps",

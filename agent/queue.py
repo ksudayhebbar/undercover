@@ -3,7 +3,7 @@ agent, putting failed claims back in the queue."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 from langchain.agents import create_agent
 from langchain_core.language_models import BaseChatModel
@@ -44,24 +44,45 @@ def outcome(claim_id: str) -> str:
     return f"{claim_id}: {decision['decision']} ${decision['payout']:,.2f}, {where}"
 
 
-def work_thread(claim_id: str, thread_id: str, make_model: ModelFactory) -> str:
-    """Work a claim in progress on its thread. A claim that fails, or that the agent
-    leaves in progress, goes back in the queue or is left for a handler."""
-    with progress.saved(thread_id) as checkpointer:
+def work_safely(claim_id: str, make_model: ModelFactory) -> str:
+    """Start a waiting claim and work it on its new thread."""
+    with progress.saved(claim_id) as checkpointer:
         if not checkpointer:
             return f"{claim_id}: already being worked"
-        return work_saved(claim_id, thread_id, make_model, checkpointer)
+        started = request("POST", f"/api/claims/{claim_id}/start")
+        if started.is_error:
+            return f"{claim_id}: {refusal(started)}"
+        thread = {**started.json(), "claim_id": claim_id, "signed_off_by": None}
+        return work_thread(thread, make_model, checkpointer)
 
 
-def work_saved(
-    claim_id: str,
-    thread_id: str,
+def carry_on(claim_id: str, make_model: ModelFactory) -> str:
+    """Pick up a claim in progress from where its thread stopped."""
+    with progress.saved(claim_id) as checkpointer:
+        if not checkpointer:
+            return f"{claim_id}: already being worked"
+        for thread in call("GET", "/api/threads"):
+            if thread["claim_id"] == claim_id:
+                return work_thread(thread, make_model, checkpointer)
+    return outcome(claim_id)
+
+
+def work_thread(
+    thread: dict[str, Any],
     make_model: ModelFactory,
     checkpointer: BaseCheckpointSaver[str],
 ) -> str:
-    """Work a claim on a thread this process holds."""
+    """Work a claim in progress on its thread. A claim that fails, or that the agent
+    leaves in progress, goes back in the queue or is left for a handler."""
+    claim_id = thread["claim_id"]
     try:
-        reply = claim.work(claim_id, thread_id, make_model(), checkpointer)
+        reply = claim.work(
+            claim_id,
+            thread["thread_id"],
+            make_model(),
+            checkpointer,
+            thread["signed_off_by"],
+        )
         problem = f"the agent stopped before finishing: {reply}"
     except Exception as error:  # one bad claim must never stop the run
         problem = f"{type(error).__name__}: {error}"
@@ -70,14 +91,6 @@ def work_saved(
     released = call("POST", f"/api/claims/{claim_id}/release")["status"]
     then = "back in the queue" if released == "waiting" else "left for a handler"
     return f"{claim_id}: failed ({problem}); {then}"
-
-
-def work_safely(claim_id: str, make_model: ModelFactory) -> str:
-    """Start a claim and work it with a fresh claim agent."""
-    started = request("POST", f"/api/claims/{claim_id}/start")
-    if started.is_error:
-        return f"{claim_id}: {refusal(started)}"
-    return work_thread(claim_id, started.json()["thread_id"], make_model)
 
 
 def missed(run: Run) -> list[str]:
@@ -116,11 +129,10 @@ def queue_tools(run: Run, make_model: ModelFactory) -> list[BaseTool]:
         line: the decision and payout, or what went wrong."""
         if claim_id not in run.worked and len(run.worked) >= run.cap:
             return f"{claim_id}: refused, the run has reached its cap of {run.cap}."
-        started = request("POST", f"/api/claims/{claim_id}/start")
-        if started.is_error:
-            return f"{claim_id}: {refusal(started)}"
+        if claim_id not in {c["claim_id"] for c in waiting()}:
+            return f"{claim_id}: refused, it is not waiting."
         run.worked.add(claim_id)
-        return work_thread(claim_id, started.json()["thread_id"], make_model)
+        return work_safely(claim_id, make_model)
 
     @tool
     def check_queue() -> str:

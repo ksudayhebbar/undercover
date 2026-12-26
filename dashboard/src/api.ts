@@ -34,9 +34,15 @@ export interface Decision {
   decided_at: string;
 }
 
+export interface SignedOff {
+  signed_off_by: string;
+  signed_off_at: string;
+}
+
 export interface Payment {
   amount: number;
   signed_off_by: string | null;
+  signed_off_at: string | null;
   paid_at: string;
 }
 
@@ -75,6 +81,7 @@ export interface ClaimDetail {
   };
   approval_limit: number;
   decision: Decision | null;
+  sign_off: SignedOff | null;
   payment: Payment | null;
 }
 
@@ -92,6 +99,15 @@ const dollars = new Intl.NumberFormat("en-US", {
 
 export function money(amount: number): string {
   return dollars.format(amount);
+}
+
+const times = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+export function time(value: string): string {
+  return times.format(new Date(value));
 }
 
 export const STATUS_LABELS: Record<Status, string> = {

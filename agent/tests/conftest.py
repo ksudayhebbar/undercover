@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import claim, main, progress
+from backend import main as backend
 from backend.main import app
 
 
@@ -27,6 +28,7 @@ def api(tmp_path, monkeypatch, saver) -> Iterator[TestClient]:
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setattr(main, "RETRY_DELAY", 0)
     monkeypatch.setattr(claim, "RETRY_DELAY", 0)
+    monkeypatch.setattr(backend, "call_agent", lambda _: None)
     with TestClient(app) as client:
         monkeypatch.setattr(main, "backend", lambda: client)
         yield client

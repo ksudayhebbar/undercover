@@ -1,5 +1,6 @@
 """The UnderCover backend."""
 
+import logging
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -7,7 +8,8 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException
+import httpx
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection, Table, delete, func, insert, select, update
 
@@ -15,11 +17,15 @@ from backend import db, payout
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
 MAX_ATTEMPTS = 2
+AGENT_URL = "http://127.0.0.1:8002"
 DOCUMENTS = {"wording": "policy_wording.md", "manual": "claims_manual.md"}
 DOCUMENT_NAMES = {"wording": "Policy wording", "manual": "Claims manual"}
 Document = Literal["wording", "manual"]
 # The function scope commits before the response goes out
 Db = Annotated[Connection, Depends(db.get_db, scope="function")]
+
+
+logger = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
@@ -137,6 +143,7 @@ def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
         "customer": db.record(conn, "customer", claim["customer_id"]),
         "approval_limit": db.approval_limit(conn),
         "decision": row(conn, db.decisions, claim_id),
+        "sign_off": row(conn, db.sign_offs, claim_id),
         "payment": row(conn, db.payments, claim_id),
     }
 
@@ -283,31 +290,59 @@ def pay_claim(claim_id: str, payment: Payment, conn: Db) -> dict[str, Any]:
         raise HTTPException(400, f"The approved payout is {approved:.2f}")
     if row(conn, db.payments, claim_id):
         return find_claim(conn, claim_id)
-    if approved > db.approval_limit(conn):
+    signed = row(conn, db.sign_offs, claim_id)
+    if approved > db.approval_limit(conn) and not signed:
         raise HTTPException(403, "This payout is over the limit and needs sign-off")
     require_status(conn, claim_id, "in_progress")
-    conn.execute(insert(db.payments).values(claim_id=claim_id, amount=approved))
+    values = {**(signed or {}), "claim_id": claim_id, "amount": approved}
+    conn.execute(insert(db.payments).values(values))
     set_status(conn, claim_id, "decided")
     return find_claim(conn, claim_id)
 
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
-def sign_off(claim_id: str, sign_off: SignOff, conn: Db) -> dict[str, str]:
-    """Sign off a payout over the limit as a handler, and pay it."""
+def sign_off(
+    claim_id: str, sign_off: SignOff, conn: Db, background: BackgroundTasks
+) -> dict[str, Any]:
+    """Sign off a payout over the limit as a handler, for the agent to pay."""
     lock_claim(conn, claim_id)
     require_status(conn, claim_id, "awaiting_sign_off")
     handler = db.record(conn, "handler", sign_off.handler_id)
     if not handler or not handler["can_approve_over_limit"]:
         raise HTTPException(403, f"{sign_off.handler_id} cannot sign off payouts")
     conn.execute(
-        insert(db.payments).values(
-            claim_id=claim_id,
-            amount=approved_payout(conn, claim_id),
-            signed_off_by=sign_off.handler_id,
+        insert(db.sign_offs).values(
+            claim_id=claim_id, signed_off_by=sign_off.handler_id
         )
     )
-    set_status(conn, claim_id, "decided")
-    return {"status": "decided"}
+    set_status(conn, claim_id, "in_progress")
+    # Runs after the sign-off is committed and the response is sent
+    background.add_task(call_agent, claim_id)
+    return find_claim(conn, claim_id)
+
+
+def call_agent(claim_id: str) -> None:
+    """Ask the agent's service to pick a claim up. If it can't be reached, the
+    agent's next run does."""
+    url = os.getenv("UNDERCOVER_AGENT", AGENT_URL)
+    try:
+        httpx.post(f"{url}/claims/{claim_id}/resume", timeout=5).raise_for_status()
+    except httpx.HTTPError as error:
+        logger.warning("The agent did not pick up %s: %s", claim_id, error)
+
+
+@app.get("/api/threads", operation_id="list_threads")
+def list_threads(conn: Db) -> list[dict[str, Any]]:
+    """List the claims in progress, each with its thread and any sign-off."""
+    rows = conn.execute(
+        select(
+            db.claims.c.claim_id, db.claims.c.thread_id, db.sign_offs.c.signed_off_by
+        )
+        .outerjoin(db.sign_offs, db.sign_offs.c.claim_id == db.claims.c.claim_id)
+        .where(db.claims.c.status == "in_progress")
+        .order_by(db.claims.c.position)
+    )
+    return [dict(found) for found in rows.mappings()]
 
 
 @app.get("/api/handlers", operation_id="list_handlers")

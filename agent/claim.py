@@ -21,7 +21,7 @@ from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolInvocationError
-from langgraph.types import RetryPolicy, interrupt
+from langgraph.types import Command, RetryPolicy, interrupt
 from pydantic import BaseModel, Field
 
 from agent.main import (
@@ -284,6 +284,7 @@ def work(
     thread_id: str,
     llm: BaseChatModel,
     checkpointer: BaseCheckpointSaver[str],
+    signed_off_by: str | None,
 ) -> str:
     """Work one claim in progress on its thread until it is decided or waits for a
     sign-off, carrying on from its last saved step if it has one. Return the agent's
@@ -295,7 +296,12 @@ def work(
             "recursion_limit": RECURSION_LIMIT,
             "callbacks": callbacks,
         }
-        begun = graph.get_state(config).created_at
-        step = None if begun else beginning(claim_id)
+        saved = graph.get_state(config)
+        if not saved.created_at:
+            step = beginning(claim_id)
+        elif saved.interrupts:
+            step = Command(resume={"handler": signed_off_by})
+        else:
+            step = None
         result = graph.invoke(step, config, durability="sync")
     return result["messages"][-1].text

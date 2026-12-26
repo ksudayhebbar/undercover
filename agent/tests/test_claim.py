@@ -121,9 +121,9 @@ def test_the_model_calls_are_counted_across_a_resume(api, monkeypatch, saver):
     thread_id = api.post("/api/claims/CLM-1001/start").json()["thread_id"]
     stopped = StoppingModel(messages=iter(looking(2)))
     with pytest.raises(KeyboardInterrupt):
-        claim.work("CLM-1001", thread_id, stopped, saver)
+        claim.work("CLM-1001", thread_id, stopped, saver, None)
     with pytest.raises(claim.TooManyModelCalls):
-        claim.work("CLM-1001", thread_id, replies(*looking(2)), saver)
+        claim.work("CLM-1001", thread_id, replies(*looking(2)), saver, None)
 
 
 def test_thirty_model_calls_fit_in_the_graph(api):

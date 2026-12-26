@@ -1,4 +1,4 @@
-import { label, money, type ClaimDetail, type Decision } from "./api";
+import { label, money, time, type ClaimDetail, type Decision } from "./api";
 import { SignOff } from "./SignOff";
 import { StatusBadge } from "./StatusBadge";
 import { Steps } from "./Steps";
@@ -8,18 +8,28 @@ function PaymentLine({
   decision,
   detail,
 }: Readonly<{ decision: Decision; detail: ClaimDetail }>) {
-  const { payment, claim } = detail;
+  const { payment, claim, sign_off } = detail;
   if (payment) {
     return (
       <p>
         Paid <span className="mono">{money(payment.amount)}</span>
-        {payment.signed_off_by && ` after sign-off by ${payment.signed_off_by}`}
+        {payment.signed_off_by &&
+          payment.signed_off_at &&
+          ` after sign-off by ${payment.signed_off_by} on ${time(payment.signed_off_at)}`}
       </p>
     );
   }
   if (decision.decision !== "approve") return null;
   if (claim.status === "awaiting_sign_off") {
     return <SignOff claimId={claim.claim_id} payout={decision.payout} />;
+  }
+  if (sign_off) {
+    return (
+      <p>
+        Signed off by {sign_off.signed_off_by} on {time(sign_off.signed_off_at)}
+        . The payment is on its way.
+      </p>
+    );
   }
   return <p>Not paid yet</p>;
 }

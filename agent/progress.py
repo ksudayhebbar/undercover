@@ -30,12 +30,12 @@ def set_up() -> None:
 
 
 @contextmanager
-def saved(thread_id: str) -> Generator[BaseCheckpointSaver[str] | None]:
-    """Yield the checkpointer for a thread, or None when another process is working on
-    it. Postgres lets go of the thread's lock when the process ends, however it ends."""
+def saved(name: str) -> Generator[BaseCheckpointSaver[str] | None]:
+    """Yield the checkpointer to work on a claim or a run, or None when another process
+    holds it. Postgres lets go of the lock when the process ends, however it ends."""
     with connect() as connection:
         query = "SELECT pg_try_advisory_lock(hashtextextended(%s, 0)) AS held"
-        found = connection.execute(query, (thread_id,)).fetchone()
+        found = connection.execute(query, (name,)).fetchone()
         if not found or not found["held"]:
             yield None
             return

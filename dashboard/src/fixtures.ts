@@ -62,9 +62,15 @@ export const detail: ClaimDetail = {
     payout: 420,
     reason: "Covered by trip delay.",
     policy_section: "Section 3, Trip Delay",
-    decided_at: "2026-12-18 04:35:10",
+    decided_at: "2026-12-18T04:35:10Z",
   },
-  payment: { amount: 420, signed_off_by: null, paid_at: "2026-12-18 04:35:11" },
+  sign_off: null,
+  payment: {
+    amount: 420,
+    signed_off_by: null,
+    signed_off_at: null,
+    paid_at: "2026-12-18T04:35:11Z",
+  },
 };
 
 export function stubApi(routes: Record<string, unknown>) {

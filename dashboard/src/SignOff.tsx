@@ -50,7 +50,7 @@ export function SignOff({
         </select>
       </label>{" "}
       <button type="submit" disabled={!handlerId}>
-        Sign off and pay
+        Sign off
       </button>
       {error && <p className="error">{error}</p>}
     </form>

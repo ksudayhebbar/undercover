@@ -49,7 +49,7 @@ test("a decided claim shows its decision, steps and payment", async ({
   await expect(page.getByText("Decided")).toBeVisible();
 });
 
-test("a handler signs off a payout over the limit", async ({
+test("a sign-off on the dashboard reaches the agent", async ({
   page,
   request,
 }) => {
@@ -62,7 +62,17 @@ test("a handler signs off a payout over the limit", async ({
   await page.goto("/#/claims/CLM-1003");
   await expect(page.getByText("Waiting for sign-off")).toBeVisible();
   await page.getByLabel("Handler").selectOption("HND-02");
-  await page.getByRole("button", { name: "Sign off and pay" }).click();
+  await page.getByRole("button", { name: "Sign off" }).click();
+  await expect(page.getByText("Signed off by HND-02")).toBeVisible();
+  await expect(page.getByText("In progress")).toBeVisible();
+  await expect(async () => {
+    const calls = await request.get("http://127.0.0.1:8003");
+    expect(await calls.json()).toEqual(["/claims/CLM-1003/resume"]);
+  }).toPass();
+
+  await request.post("/api/claims/CLM-1003/payment", {
+    data: { amount: 3750 },
+  });
   await expect(
     page.getByText("Paid $3,750.00 after sign-off by HND-02"),
   ).toBeVisible();

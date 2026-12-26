@@ -69,8 +69,41 @@ it("offers sign-off on an approval over the limit", async () => {
     "/api/claims/CLM-1003/steps": [],
   });
   render(<ClaimView claimId="CLM-1003" />);
-  expect(
-    await screen.findByRole("button", { name: "Sign off and pay" }),
-  ).toBeDefined();
+  expect(await screen.findByRole("button", { name: "Sign off" })).toBeDefined();
   expect(screen.getByText("Waiting for sign-off")).toBeDefined();
+});
+
+const signedOff = {
+  signed_off_by: "HND-02",
+  signed_off_at: "2026-12-18T12:00:00Z",
+};
+
+it("shows a signed-off payout before it is paid", async () => {
+  stubApi({
+    "/api/claims/CLM-1001": {
+      ...detail,
+      claim: { ...detail.claim, status: "in_progress" },
+      sign_off: signedOff,
+      payment: null,
+    },
+  });
+  render(<ClaimView claimId="CLM-1001" />);
+  expect(
+    await screen.findByText(/Signed off by HND-02 on Dec 1\d, 2026/),
+  ).toBeDefined();
+  expect(screen.getByText("In progress")).toBeDefined();
+});
+
+it("shows who signed off a payment and when", async () => {
+  stubApi({
+    "/api/claims/CLM-1001": {
+      ...detail,
+      sign_off: signedOff,
+      payment: { ...detail.payment, ...signedOff },
+    },
+  });
+  render(<ClaimView claimId="CLM-1001" />);
+  expect(
+    await screen.findByText(/after sign-off by HND-02 on Dec 1\d, 2026/),
+  ).toBeDefined();
 });

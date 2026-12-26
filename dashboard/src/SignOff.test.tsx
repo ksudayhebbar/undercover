@@ -27,7 +27,7 @@ async function signOff(status: number) {
   );
   render(<SignOff claimId="CLM-1003" payout={3750} />);
   expect(screen.getByText("$3,750.00")).toBeDefined();
-  const button = screen.getByRole("button", { name: "Sign off and pay" });
+  const button = screen.getByRole("button", { name: "Sign off" });
   expect(button.hasAttribute("disabled")).toBe(true);
   await screen.findByRole("option", { name: "Dana Whitfield" });
   fireEvent.change(screen.getByRole("combobox"), {
