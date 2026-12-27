@@ -5,7 +5,7 @@ import pytest
 
 from backend import agent_service, db
 
-NEW = {"agents": 5, "model": "stub", "effort": "low"}
+NEW = {"agents": 5}
 APPROVAL = {
     "decision": "approve",
     "payout": 3750,
@@ -93,7 +93,11 @@ def test_the_scoreboard(client):
         False,
         5,
     )
-    assert (newest["model"], newest["effort"]) == ("stub", "low")
+    assert (newest["model"], newest["effort"], newest["version"]) == (
+        "openai/gpt-6-luna",
+        "low",
+        1,
+    )
     assert newest["measures"]["cost_per_claim"] == pytest.approx(0.02)
     assert newest["measures"]["seconds_per_claim"] == pytest.approx(2)
     assert newest["measures"]["straight_through"] == pytest.approx(1 / 25)

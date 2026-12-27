@@ -33,7 +33,7 @@ export function SignIn() {
         <h1>UnderCover</h1>
         <p className="tagline">Claims desk</p>
         <h2>Sign in</h2>
-        <label>
+        <label className="field">
           Email address
           <input
             type="email"
@@ -45,7 +45,7 @@ export function SignIn() {
             }}
           />
         </label>
-        <label>
+        <label className="field">
           Password
           <input
             type="password"

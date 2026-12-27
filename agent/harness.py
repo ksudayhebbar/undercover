@@ -7,9 +7,9 @@ from langchain_core.language_models import BaseChatModel
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from agent import claim, progress
-from agent.main import call
+from agent.main import Configuration, call, configuration
 
-ModelFactory = Callable[[], BaseChatModel]
+ModelFactory = Callable[[Configuration], BaseChatModel]
 # The model may answer after a wait, so these leave the claim where it is
 WAITABLE = (ModelRateLimitError, ModelTimeoutError)
 
@@ -57,7 +57,9 @@ def attempt(
 ) -> str:
     """Work a claim on its thread, and say what went wrong if it is not settled."""
     try:
-        reply = claim.work(job, make_model(), checkpointer)
+        version = configuration(job.claim_id)
+        llm = make_model(version)
+        reply = claim.work(job, version.instructions, llm, checkpointer)
         return f"the agent stopped before finishing: {reply}"
     except WAITABLE:
         raise

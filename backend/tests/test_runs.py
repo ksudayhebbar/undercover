@@ -10,7 +10,7 @@ DECISION = {
 }
 
 
-NEW = {"agents": 3, "model": "stub", "effort": "low"}
+NEW = {"agents": 3}
 
 
 def create(client):

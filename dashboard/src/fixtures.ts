@@ -88,6 +88,7 @@ export const dispatch: Dispatch = {
   agents: 5,
   model: "openai/gpt-6-luna",
   effort: "low",
+  version: 1,
   started_at: "2026-12-18T10:00:00Z",
   cost: 0.0123,
   seconds: 75,
@@ -120,6 +121,7 @@ export const evaluation: EvaluationDetail = {
   agents: 25,
   model: "openai/gpt-6-luna",
   effort: "low",
+  version: 1,
   started_at: "2026-12-18T11:00:00Z",
   cost: 0.02,
   seconds: 61,
@@ -196,3 +198,8 @@ export function renderFor(page: ReactElement, handler = dana): RenderResult {
   const value = { handler, handlers: [dana, marcus] };
   return render(createElement(SignedInContext, { value }, page));
 }
+
+// jsdom has no showModal
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};

@@ -1,0 +1,14 @@
+{
+  "objective.accuracy": 0.6,
+  "objective.grade": 1.0,
+  "noise.accuracy": 0.1,
+  "noise.grade": 0.15,
+  "noise.cost_per_claim": 0.15,
+  "noise.seconds_per_claim": 0.15,
+  "tolerance.accuracy": 0.1,
+  "tolerance.grade": 0.15,
+  "tolerance.cost_per_claim": 1.0,
+  "tolerance.seconds_per_claim": 0.25,
+  "spending_limit": 0.5,
+  "agents": 25
+}

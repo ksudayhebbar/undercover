@@ -10,7 +10,7 @@ from backend import agent_service
 def held(api, monkeypatch) -> TestClient:
     """Leave CLM-1003 waiting for a sign-off, and return the agent's service."""
     work_alone("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
-    monkeypatch.setattr(service, "model", replies)
+    monkeypatch.setattr(service, "claim_model", replies)
     return TestClient(service.app)
 
 
@@ -61,7 +61,7 @@ def test_nothing_is_paid_before_the_sign_off(api, held):
 @pytest.fixture
 def agent(api, monkeypatch) -> TestClient:
     """The agent's service on a stub model, working runs before it answers."""
-    monkeypatch.setattr(service, "model", swarm())
+    monkeypatch.setattr(service, "claim_model", swarm())
     monkeypatch.setattr(service, "in_background", lambda work: work())
     monkeypatch.setenv("MODEL_NAME", "stub")
     return TestClient(service.app)
@@ -71,7 +71,7 @@ def test_a_dispatch_works_every_claim(api, agent):
     assert agent.post("/dispatches", json={"agents": 25}).status_code == 202
     found = api.get("/api/dispatches/current").json()
     assert (found["status"], found["agents"]) == ("finished", 25)
-    assert (found["model"], found["effort"]) == ("stub", None)
+    assert (found["model"], found["effort"]) == ("stub", "default")
     assert found["cost"] == pytest.approx(0.1)
     assert found["summary"]["approved"] == 25
 
@@ -100,8 +100,7 @@ def test_a_run_that_breaks_is_marked_stopped(api, agent, monkeypatch):
 
 
 def test_a_run_left_running_is_stopped_when_the_service_starts(api, monkeypatch):
-    new = {"agents": 3, "model": "stub", "effort": None}
-    api.post("/api/dispatches", json=new)
+    api.post("/api/dispatches", json={"agents": 3})
     monkeypatch.setattr(service.progress, "set_up", lambda: None)
     monkeypatch.setattr(service, "in_background", lambda work: work())
     with TestClient(service.app):

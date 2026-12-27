@@ -29,7 +29,6 @@ from agent.main import (
     RETRY_DELAY,
     BackendError,
     call,
-    instructions,
     refusal,
     request,
     steps,
@@ -299,11 +298,11 @@ def build_graph(
     return builder.compile(checkpointer=checkpointer)
 
 
-def beginning(claim_id: str) -> ClaimState:
+def beginning(claim_id: str, instructions: str) -> ClaimState:
     """Return the state a claim starts from."""
     return {
         "messages": [
-            SystemMessage(instructions()),
+            SystemMessage(instructions),
             HumanMessage(f"Please work claim {claim_id}."),
         ],
         "claim_id": claim_id,
@@ -312,7 +311,12 @@ def beginning(claim_id: str) -> ClaimState:
     }
 
 
-def work(job: Job, llm: BaseChatModel, checkpointer: BaseCheckpointSaver[str]) -> str:
+def work(
+    job: Job,
+    instructions: str,
+    llm: BaseChatModel,
+    checkpointer: BaseCheckpointSaver[str],
+) -> str:
     """Work one claim in progress on its thread until it is decided or waits for a
     sign-off, carrying on from its last saved step if it has one. Return the agent's
     last words."""
@@ -327,7 +331,7 @@ def work(job: Job, llm: BaseChatModel, checkpointer: BaseCheckpointSaver[str]) -
         }
         saved = graph.get_state(config)
         if not saved.created_at:
-            step = beginning(job.claim_id)
+            step = beginning(job.claim_id, instructions)
         elif saved.interrupts:
             step = Command(resume={"handler": job.signed_off_by})
         else:

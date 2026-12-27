@@ -17,7 +17,7 @@ it("lists each evaluation with every measure", async () => {
         run_id: 5,
         claim_set: "held_out",
         tiny: true,
-        effort: null,
+        effort: "default",
         status: "stopped",
         seconds: null,
         measures: null,
@@ -28,7 +28,7 @@ it("lists each evaluation with every measure", async () => {
   renderFor(<Scoreboard />);
   expect(await screen.findByText("Held-out set, tiny claims")).toBeDefined();
   expect(screen.getByText("Stopped")).toBeDefined();
-  expect(screen.getByText("Effort none, 25 at once")).toBeDefined();
+  expect(screen.getByText(/Default effort, 25 at once/)).toBeDefined();
   for (const value of ["92%", "88%", "$1,550.00", "84%", "$0.0105", "33s"]) {
     expect(screen.getByText(value)).toBeDefined();
   }
@@ -41,7 +41,7 @@ it("starts an evaluation on the set chosen", async () => {
     "/api/agent/evaluation": {},
   });
   renderFor(<Scoreboard />);
-  expect(await screen.findByText("No evaluations yet")).toBeDefined();
+  expect(await screen.findByText(/No evaluations yet/)).toBeDefined();
   fireEvent.change(screen.getByLabelText("Claims"), {
     target: { value: "held_out" },
   });
@@ -97,7 +97,7 @@ it("says when they cannot load", async () => {
     </>,
   );
   expect(
-    await screen.findByText("Could not load the scoreboard."),
+    await screen.findByText(/Could not load the scoreboard/),
   ).toBeDefined();
-  expect(await screen.findByText("Could not load evaluation 9.")).toBeDefined();
+  expect(await screen.findByText(/Could not load evaluation 9/)).toBeDefined();
 });

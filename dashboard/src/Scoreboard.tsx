@@ -9,7 +9,9 @@ import {
   time,
   type Evaluation,
 } from "./api";
+import { PageHeader } from "./PageHeader";
 import { StartRun } from "./StartRun";
+import { RunBadge } from "./StatusBadge";
 import { usePolling } from "./usePolling";
 
 function Row({ evaluation }: Readonly<{ evaluation: Evaluation }>) {
@@ -25,13 +27,23 @@ function Row({ evaluation }: Readonly<{ evaluation: Evaluation }>) {
         <span className="muted">{time(evaluation.started_at)}</span>
       </td>
       <td>
-        <span className="mono">{evaluation.model}</span>
+        Version{" "}
+        <a
+          className="mono"
+          href={`#/configuration/${String(evaluation.version)}`}
+        >
+          {evaluation.version}
+        </a>
         <br />
         <span className="muted">
-          Effort {evaluation.effort ?? "none"}, {evaluation.agents} at once
+          <span className="mono">{evaluation.model}</span>
+          <br />
+          {label(evaluation.effort)} effort, {evaluation.agents} at once
         </span>
       </td>
-      <td>{label(evaluation.status)}</td>
+      <td>
+        <RunBadge status={evaluation.status} />
+      </td>
       {measures ? (
         <>
           <td className="number">{percent(measures.decision_accuracy)}</td>
@@ -56,11 +68,12 @@ export function Scoreboard() {
   const [claimSet, setClaimSet] = useState("evaluation");
   const [tiny, setTiny] = useState(false);
 
-  if (error) return <p className="error">Could not load the scoreboard.</p>;
-  if (!data) return <p>Loading the scoreboard</p>;
-
   return (
     <>
+      <PageHeader title="Scoreboard">
+        How the claim agent compares with our handlers on claims they have
+        already decided.
+      </PageHeader>
       <section className="panel">
         <h2>Evaluate the agent</h2>
         <StartRun
@@ -93,23 +106,33 @@ export function Scoreboard() {
         </StartRun>
       </section>
       <section className="panel">
-        <h2>Scoreboard</h2>
-        {data.length === 0 ? (
-          <p>No evaluations yet</p>
-        ) : (
+        <h2>Evaluations</h2>
+        {!data && (
+          <p className={error ? "error" : "muted"}>
+            {error
+              ? "Could not load the scoreboard. This page tries again every few seconds."
+              : "Loading the scoreboard"}
+          </p>
+        )}
+        {data?.length === 0 && (
+          <p className="muted">
+            No evaluations yet. Start one above to see how the agent does.
+          </p>
+        )}
+        {data && data.length > 0 && (
           <div className="scroll">
             <table>
               <thead>
                 <tr>
                   <th>Run</th>
                   <th>Claims</th>
-                  <th>Model</th>
+                  <th>Version</th>
                   <th>Status</th>
                   <th className="number">Decision accuracy</th>
                   <th className="number">Accuracy</th>
                   <th className="number">Cost of mistakes</th>
                   <th className="number">Straight-through</th>
-                  <th className="number">Model cost per claim</th>
+                  <th className="number">Cost per claim</th>
                   <th className="number">Time per claim</th>
                   <th className="number">Whole run</th>
                 </tr>

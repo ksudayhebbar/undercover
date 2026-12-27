@@ -49,3 +49,11 @@ def measures(claims: list[dict[str, Any]]) -> dict[str, float]:
         "cost_per_claim": mean("cost"),
         "seconds_per_claim": mean("seconds"),
     }
+
+
+def average(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Average the measures of several evaluations, with how many there were."""
+    return {
+        "runs": len(runs),
+        **{name: sum(run[name] for run in runs) / len(runs) for name in runs[0]},
+    }

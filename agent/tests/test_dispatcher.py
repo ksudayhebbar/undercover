@@ -14,8 +14,7 @@ from backend import db
 
 def dispatch(api, agents, make_model):
     """Create a dispatch, work it and return it."""
-    new = {"agents": agents, "model": "stub", "effort": None}
-    run_id = api.post("/api/dispatches", json=new).json()["run_id"]
+    run_id = api.post("/api/dispatches", json={"agents": agents}).json()["run_id"]
     dispatcher.work_run(run_id, agents, make_model)
     found = api.get("/api/dispatches/current").json()
     return {**found, "by_id": {c["claim_id"]: c for c in found["claims"]}}
@@ -173,13 +172,12 @@ def test_a_claim_the_service_is_resuming_is_skipped(api, monkeypatch, saver):
 
 def test_an_evaluation_leaves_the_queue_as_it_was(api, saver):
     before = api.get("/api/claims").json()
-    new = {"agents": 5, "model": "stub", "effort": None}
-    new |= {"claim_set": "evaluation", "tiny": True}
+    new = {"agents": 5, "claim_set": "evaluation", "tiny": True}
     run_id = api.post("/api/evaluations", json=new).json()["run_id"]
     ids = api.get(f"/api/runs/{run_id}/claims").json()
     held = script_for(ids[0], payout=3750.0)
     dispatcher.work_run(
-        run_id, 5, lambda: ClaimModel(messages=iter([]), scripts={ids[0]: held})
+        run_id, 5, lambda _: ClaimModel(messages=iter([]), scripts={ids[0]: held})
     )
 
     (found,) = api.get("/api/evaluations").json()

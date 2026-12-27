@@ -8,7 +8,12 @@ from backend import auth
 from backend.main import app
 from backend.tests.sign_in import signed_in
 
-HANDLER_ACTIONS = {"sign_off", "ask_for_dispatch", "ask_for_evaluation"}
+HANDLER_ACTIONS = {
+    "sign_off",
+    "ask_for_dispatch",
+    "ask_for_evaluation",
+    "change_setting",
+}
 OTHER_KEY = ec.generate_private_key(ec.SECP256R1())
 
 

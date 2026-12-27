@@ -6,22 +6,16 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection, func, insert, select, update
 
-from backend import agent_service, db
+from backend import agent_service, configuration, db
 from backend.auth import Handler
 from backend.db import Db
 
 router = APIRouter()
-Agents = Annotated[int, Field(ge=1, le=25)]
+Agents = Annotated[int, Field(ge=1, le=db.MAX_AGENTS)]
 
 
 class DispatchRequest(BaseModel):
     agents: Agents
-
-
-class NewDispatch(BaseModel):
-    agents: Agents
-    model: str
-    effort: str | None
 
 
 def find_run(conn: Connection, run_id: int) -> dict[str, Any]:
@@ -33,9 +27,10 @@ def find_run(conn: Connection, run_id: int) -> dict[str, Any]:
     return dict(found)
 
 
-def add_run(conn: Connection, **values: Any) -> int:
-    """Create a run and return its id."""
-    query = insert(db.runs).values(status="running", **values)
+def add_run(conn: Connection, version: dict[str, Any], **values: Any) -> int:
+    """Create a run on a version of the configuration, and return its id."""
+    used = {key: version[key] for key in ("version", "model", "effort")}
+    query = insert(db.runs).values(status="running", **used, **values)
     return conn.execute(query.returning(db.runs.c.run_id)).scalar_one()
 
 
@@ -120,7 +115,7 @@ def ask_for_dispatch(request: DispatchRequest, _: Handler) -> dict[str, str]:
 
 
 @router.post("/api/dispatches", operation_id="create_dispatch")
-def create_dispatch(new: NewDispatch, conn: Db) -> dict[str, int]:
+def create_dispatch(new: DispatchRequest, conn: Db) -> dict[str, int]:
     """Create a dispatch over the claims in progress and waiting, oldest first."""
     query = select(db.claims).where(
         db.claims.c.run_id.is_(None),
@@ -130,7 +125,9 @@ def create_dispatch(new: NewDispatch, conn: Db) -> dict[str, int]:
         conn.execute(query),
         key=lambda found: (found.data["submitted_on"], found.position),
     )
-    run_id = add_run(conn, kind="dispatch", **new.model_dump())
+    run_id = add_run(
+        conn, configuration.current(conn), kind="dispatch", agents=new.agents
+    )
     db.add_run_claims(conn, run_id, [found.claim_id for found in rows])
     return {"run_id": run_id}
 

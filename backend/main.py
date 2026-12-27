@@ -5,7 +5,6 @@ from asyncio import Semaphore
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -21,11 +20,19 @@ from sqlalchemy import (
     update,
 )
 
-from backend import agent_service, db, evaluations, payout, runs
+from backend import (
+    agent_service,
+    configuration,
+    db,
+    evaluations,
+    improvement,
+    payout,
+    runs,
+    settings,
+)
 from backend.auth import SeniorHandler
 from backend.db import Db
 
-INSTRUCTIONS = Path(__file__).parent / "instructions"
 MAX_ATTEMPTS = 2
 DOCUMENTS = {"wording": "policy_wording.md", "manual": "claims_manual.md"}
 DOCUMENT_NAMES = {"wording": "Policy wording", "manual": "Claims manual"}
@@ -42,6 +49,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 app = FastAPI(title="UnderCover", lifespan=lifespan)
 app.include_router(runs.router)
 app.include_router(evaluations.router)
+app.include_router(configuration.router)
+app.include_router(improvement.router)
+app.include_router(settings.router)
 
 
 class Decision(BaseModel):
@@ -161,7 +171,7 @@ def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
     keys = [("policy", claim["policy_id"]), ("customer", claim["customer_id"])]
     query = select(db.records).where(
         tuple_(db.records.c.kind, db.records.c.id).in_(keys)
-        | db.records.c.kind.in_(["plan", "add_on", "company"])
+        | db.records.c.kind.in_(["plan", "add_on"])
     )
     records = {(r.kind, r.id): r.data for r in conn.execute(query)}
     policy = records["policy", claim["policy_id"]]
@@ -171,8 +181,15 @@ def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
         "plan": records["plan", policy["plan"]],
         "add_ons": [records["add_on", add_on] for add_on in policy["add_ons"]],
         "customer": records["customer", claim["customer_id"]],
-        "approval_limit": records["company", "company"]["payout_approval_limit"],
+        "approval_limit": limit_on(conn, found["decision"]),
     }
+
+
+def limit_on(conn: Connection, decision: dict[str, Any] | None) -> float:
+    """Return the approval limit a decision was made under, or the one set now."""
+    if decision:
+        return decision["approval_limit"]
+    return settings.read(conn)["approval_limit"]
 
 
 def claim_so_far(conn: Connection, claim_id: str) -> dict[str, Any]:
@@ -236,17 +253,11 @@ def read_section(claim_id: str, read: Read, conn: Db) -> dict[str, str]:
     return found
 
 
-@app.get("/api/instructions", operation_id="get_instructions")
-def get_instructions() -> dict[str, str]:
-    """Get the claim agent's instructions."""
-    return {"claim": (INSTRUCTIONS / "claim.md").read_text(encoding="utf-8")}
-
-
 @app.post("/api/claims/{claim_id}/payout", operation_id="work_out_payout")
 def work_out_payout(claim_id: str, loss: payout.Loss, conn: Db) -> payout.Payout:
     """Work out the payout on a claim with the payout rules, step by step."""
     policy = db.record(conn, "policy", find_claim(conn, claim_id)["policy_id"])
-    return payout.work_out_payout(policy, loss, db.approval_limit(conn))
+    return payout.work_out_payout(policy, loss, limit_on(conn, None))
 
 
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
@@ -285,11 +296,12 @@ def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, An
             raise HTTPException(409, f"Claim {claim_id} already has a decision")
         return claim
     require_status(claim, "in_progress")
-    values = {**decision.model_dump(), "payout": payout}
+    limit = limit_on(conn, None)
+    values = {**decision.model_dump(), "payout": payout, "approval_limit": limit}
     conn.execute(insert(db.decisions).values(claim_id=claim_id, **values))
     if decision.decision != "approve":
         return update_claim(conn, claim_id, status="decided")
-    if payout > db.approval_limit(conn):
+    if payout > limit:
         return update_claim(conn, claim_id, status="awaiting_sign_off")
     return claim
 
@@ -306,7 +318,7 @@ def pay_claim(claim_id: str, payment: Payment, conn: Db) -> dict[str, Any]:
         raise HTTPException(400, f"The approved payout is {decision['payout']:.2f}")
     if found["payment"]:
         return claim
-    if not signed and payment.amount > db.approval_limit(conn):
+    if not signed and payment.amount > decision["approval_limit"]:
         raise HTTPException(403, "This payout is over the limit and needs sign-off")
     require_status(claim, "in_progress")
     values = {**(signed or {}), "claim_id": claim_id, "amount": payment.amount}

@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { signIn } from "./sign-in";
 
-const NEW = { agents: 5, model: "stub", effort: null };
+const NEW = { agents: 5 };
 
 async function reached(request: APIRequestContext, call: string) {
   await expect(async () => {
@@ -53,11 +53,13 @@ test("a dispatch started on the dashboard reaches the agent", async ({
   await reached(request, '/dispatches {"agents":7}');
 
   const runId = await create(request, "/api/dispatches", NEW);
-  const heading = page.getByRole("heading", { name: `Run ${String(runId)}` });
-  await expect(heading).toContainText("running");
+  await expect(
+    page.getByRole("heading", { name: `Run ${String(runId)}` }),
+  ).toBeVisible();
+  await expect(page.getByText("Running")).toBeVisible();
   await decline(request, "CLM-1010", runId);
   await request.post(`/api/runs/${String(runId)}/finish`);
-  await expect(heading).toContainText("finished");
+  await expect(page.getByText("Finished", { exact: true })).toBeVisible();
   await expect(page.getByText("1 declined")).toBeVisible();
   await expect(page.getByText("$0.0500")).toBeVisible();
 });

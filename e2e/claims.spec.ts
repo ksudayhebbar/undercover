@@ -56,7 +56,7 @@ test("a decided claim shows its decision, steps and payment", async ({
   await expect(
     page.getByText("Claims manual 6. Working out the payout"),
   ).toHaveCount(2);
-  await expect(page.getByText("Decided")).toBeVisible();
+  await expect(page.getByText("Decided", { exact: true })).toBeVisible();
 });
 
 test("a sign-off on the dashboard reaches the agent", async ({
@@ -90,13 +90,4 @@ test("a sign-off on the dashboard reaches the agent", async ({
   await expect(
     page.getByText("Paid $3,750.00 after sign-off by Dana Whitfield"),
   ).toBeVisible();
-});
-
-test("the instructions are read only", async ({ page }) => {
-  await signIn(page);
-  await page.getByRole("link", { name: "Instructions" }).click();
-  await expect(page.getByText("# Working a claim")).toBeVisible();
-  await expect(
-    page.locator("main textarea, main input, main button"),
-  ).toHaveCount(0);
 });

@@ -7,8 +7,9 @@ import {
   type EvaluationDetail,
   type ScoredClaim,
 } from "./api";
+import { PageHeader } from "./PageHeader";
 import { RunFacts } from "./RunPanel";
-import { StatusBadge } from "./StatusBadge";
+import { RunBadge, StatusBadge } from "./StatusBadge";
 import { usePolling } from "./usePolling";
 
 function Row({
@@ -38,7 +39,7 @@ function Row({
       <td>
         {scored &&
           (claim.right ? (
-            "Right"
+            <span className="badge badge-right">Right</span>
           ) : (
             <span className="badge badge-miss">
               {claim.decision_right ? "Wrong amount" : "Wrong decision"}
@@ -58,42 +59,61 @@ export function EvaluationView({ runId }: Readonly<{ runId: string }>) {
     `/api/evaluations/${runId}`,
   );
 
-  if (error) return <p className="error">Could not load evaluation {runId}.</p>;
-  if (!data) return <p>Loading evaluation {runId}</p>;
+  if (!data)
+    return (
+      <p className={error ? "panel error" : "panel muted"}>
+        {error
+          ? `Could not load evaluation ${runId}. This page tries again every few seconds.`
+          : `Loading evaluation ${runId}`}
+      </p>
+    );
 
   return (
-    <section className="panel">
-      <a href="#/scoreboard">Back to the scoreboard</a>
-      <h2>
-        Evaluation <span className="mono">{data.run_id}</span> {data.status}
-      </h2>
-      <p>{setName(data)}</p>
-      <RunFacts run={data} />
-      <div className="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Claim</th>
-              <th>Handler</th>
-              <th>Agent</th>
-              <th>Result</th>
-              <th className="number">Cost of mistake</th>
-              <th>The agent's reason</th>
-              <th className="number">Model cost</th>
-              <th className="number">Time</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.claims.map((claim) => (
-              <Row
-                key={claim.claim_id}
-                claim={claim}
-                finished={data.status === "finished"}
-              />
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
+    <>
+      <a className="back" href="#/scoreboard">
+        Back to the scoreboard
+      </a>
+      <PageHeader
+        title={
+          <span className="panel-title">
+            <span>
+              Evaluation <span className="mono">{data.run_id}</span>
+            </span>
+            <RunBadge status={data.status} />
+          </span>
+        }
+      >
+        {setName(data)}. Each claim, with our handler's decision beside the
+        agent's.
+      </PageHeader>
+      <section className="panel">
+        <RunFacts run={data} />
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Claim</th>
+                <th>Handler</th>
+                <th>Agent</th>
+                <th>Result</th>
+                <th className="number">Cost of mistake</th>
+                <th>The agent's reason</th>
+                <th className="number">Model cost</th>
+                <th className="number">Time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.claims.map((claim) => (
+                <Row
+                  key={claim.claim_id}
+                  claim={claim}
+                  finished={data.status === "finished"}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
   );
 }

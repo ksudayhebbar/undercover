@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ClaimView } from "./ClaimView";
+import { Configuration } from "./Configuration";
 import { EvaluationView } from "./EvaluationView";
-import { Instructions } from "./Instructions";
 import { Queue } from "./Queue";
 import { Scoreboard } from "./Scoreboard";
 import {
@@ -10,6 +10,7 @@ import {
   useAccount,
   type Handler,
 } from "./session";
+import { Settings } from "./Settings";
 import { SignIn } from "./SignIn";
 import { supabase } from "./supabase";
 
@@ -31,13 +32,40 @@ function signOut() {
   void supabase.auth.signOut({ scope: "local" });
 }
 
+const PAGES = [
+  { hash: "#/", label: "Queue" },
+  { hash: "#/scoreboard", label: "Scoreboard" },
+  { hash: "#/configuration", label: "Configuration" },
+  { hash: "#/settings", label: "Settings" },
+];
+
+function Navigation({ hash }: Readonly<{ hash: string }>) {
+  const open =
+    PAGES.slice(1).find((page) => hash.startsWith(page.hash)) ?? PAGES[0];
+  return (
+    <nav aria-label="Pages">
+      {PAGES.map((page) => (
+        <a
+          key={page.hash}
+          href={page.hash}
+          aria-current={page === open ? "page" : undefined}
+        >
+          {page.label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 function Page({ hash }: Readonly<{ hash: string }>) {
   const claim = /^#\/claims\/([\w-]+)$/.exec(hash);
   if (claim?.[1]) return <ClaimView claimId={claim[1]} />;
   const evaluation = /^#\/scoreboard\/(\d+)$/.exec(hash);
   if (evaluation?.[1]) return <EvaluationView runId={evaluation[1]} />;
   if (hash === "#/scoreboard") return <Scoreboard />;
-  if (hash === "#/instructions") return <Instructions />;
+  const version = /^#\/configuration(?:\/(\d+))?$/.exec(hash);
+  if (version) return <Configuration selected={version[1]} />;
+  if (hash === "#/settings") return <Settings />;
   return <Queue />;
 }
 
@@ -46,22 +74,20 @@ function Dashboard({ handler }: Readonly<{ handler: Handler }>) {
   return (
     <>
       <header className="topbar">
-        <p className="brand">
-          <a href="#/">UnderCover</a>
-        </p>
-        <p className="tagline">Claims desk</p>
-        <nav>
-          <a href="#/">Queue</a>
-          <a href="#/scoreboard">Scoreboard</a>
-          <a href="#/instructions">Instructions</a>
-        </nav>
-        <p className="account">
-          {handler.name}
-          <span className="muted">{handler.role}</span>
-        </p>
-        <button type="button" className="secondary" onClick={signOut}>
-          Sign out
-        </button>
+        <div className="topbar-inner">
+          <p className="brand">
+            <a href="#/">UnderCover</a>
+          </p>
+          <p className="tagline">Claims desk</p>
+          <Navigation hash={hash} />
+          <p className="account">
+            {handler.name}
+            <span className="muted">{handler.role}</span>
+          </p>
+          <button type="button" className="secondary" onClick={signOut}>
+            Sign out
+          </button>
+        </div>
       </header>
       <main>
         <Page hash={hash} />

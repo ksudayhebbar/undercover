@@ -36,8 +36,10 @@ DATA = ROOT / "data"
 SEED_FILES = ["claims.json", "policies.json", "customers.json", "plans.json"]
 SEED_FILES += ["handlers.json", "company.json"]
 ANSWER_KEY = ["evals/decisions.json", "evals/held_out_decisions.json"]
+INSTRUCTIONS = Path(__file__).parent / "instructions"
 HELD_OUT = "evals/held_out_claims.json"
 SCHEMA = "undercover"
+MAX_AGENTS = 25
 POOL_SIZE = 4
 POOL_TIMEOUT = 300
 
@@ -93,6 +95,8 @@ decisions = Table(
     money("payout"),
     Column("reason", Text, nullable=False),
     Column("policy_section", Text, nullable=False),
+    # The limit when it was made, which a later change of the setting leaves alone
+    money("approval_limit"),
     created("decided_at"),
 )
 payments = Table(
@@ -134,6 +138,36 @@ handler_decisions = Table(
     money("payout"),
     Column("tiny", Boolean, nullable=False),
 )
+configurations = Table(
+    "configurations",
+    metadata,
+    Column("version", Integer, primary_key=True),
+    Column("based_on", Integer),
+    Column("instructions", Text, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("effort", Text, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("verdict", Text, nullable=False),
+    Column("round_id", Integer),
+    Column("approved_by", Text),
+    created("created_at"),
+)
+settings = Table(
+    "settings",
+    metadata,
+    Column("name", Text, primary_key=True),
+    Column("value", Float, nullable=False),
+)
+setting_changes = Table(
+    "setting_changes",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("old_value", Float, nullable=False),
+    Column("new_value", Float, nullable=False),
+    Column("changed_by", Text, nullable=False),
+    created("changed_at"),
+)
 runs = Table(
     "runs",
     metadata,
@@ -141,8 +175,11 @@ runs = Table(
     Column("kind", Text, nullable=False),
     Column("status", Text, nullable=False),
     Column("agents", Integer, nullable=False),
+    Column("version", Integer, nullable=False),
     Column("model", Text, nullable=False),
-    Column("effort", Text),
+    Column("effort", Text, nullable=False),
+    # The round of improvement an evaluation is part of
+    Column("round_id", Integer),
     Column("claim_set", Text),
     Column("tiny", Boolean),
     created("started_at"),
@@ -265,6 +302,27 @@ def seed(conn: Connection) -> None:
         [{"kind": kind, "id": id_, "data": data} for kind, id_, data in found],
     )
     seed_answer_key(conn)
+    seed_improvement(conn)
+
+
+def seed_improvement(conn: Connection) -> None:
+    """Load the settings, and version 1 of the claim agent's configuration."""
+    limit = load("company.json")["payout_approval_limit"]
+    found = {"approval_limit": limit, **load("improvement.json")}
+    conn.execute(
+        insert(settings),
+        [{"name": name, "value": value} for name, value in found.items()],
+    )
+    conn.execute(
+        insert(configurations).values(
+            version=1,
+            instructions=(INSTRUCTIONS / "claim.md").read_text(encoding="utf-8"),
+            model="openai/gpt-6-luna",
+            effort="low",
+            reason="The claim agent as our team wrote it.",
+            verdict="kept",
+        )
+    )
 
 
 def seed_answer_key(conn: Connection) -> None:
@@ -313,8 +371,3 @@ def records_of(conn: Connection, kind: str) -> dict[str, Any]:
         .order_by(records.c.id)
     )
     return {row.id: row.data for row in found}
-
-
-def approval_limit(conn: Connection) -> float:
-    """Return the payout over which a handler must sign off."""
-    return record(conn, "company", "company")["payout_approval_limit"]

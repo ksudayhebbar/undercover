@@ -5,9 +5,9 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import Connection, insert, select
+from sqlalchemy import ColumnElement, Connection, insert, select
 
-from backend import agent_service, db, scoring
+from backend import agent_service, configuration, db, scoring
 from backend.auth import Handler
 from backend.db import Db
 from backend.runs import Agents, add_run, claims_of, totals
@@ -19,11 +19,6 @@ class EvaluationRequest(BaseModel):
     claim_set: Literal["evaluation", "held_out"]
     tiny: bool
     agents: Agents
-
-
-class NewEvaluation(EvaluationRequest):
-    model: str
-    effort: str | None
 
 
 def labelled(conn: Connection, claim_set: str, tiny: bool) -> list[dict[str, Any]]:
@@ -40,12 +35,10 @@ def labelled(conn: Connection, claim_set: str, tiny: bool) -> list[dict[str, Any
     )
 
 
-def evaluations(conn: Connection, run_id: int | None) -> list[dict[str, Any]]:
-    """Return the evaluations, newest first, or just one, with their claims scored
+def evaluations(conn: Connection, *where: ColumnElement[bool]) -> list[dict[str, Any]]:
+    """Return the evaluations that match, newest first, with their claims scored
     beside the handlers' decisions. Only a finished one has measures."""
-    query = select(db.runs).where(db.runs.c.kind == "evaluation")
-    if run_id is not None:
-        query = query.where(db.runs.c.run_id == run_id)
+    query = select(db.runs).where(db.runs.c.kind == "evaluation", *where)
     ordered = query.order_by(db.runs.c.run_id.desc())
     runs = [dict(run) for run in conn.execute(ordered).mappings()]
     found = claims_of(conn, [run["run_id"] for run in runs])
@@ -70,6 +63,20 @@ def evaluations(conn: Connection, run_id: int | None) -> list[dict[str, Any]]:
     return results
 
 
+def version_scores(conn: Connection) -> dict[int, dict[str, dict[str, Any]]]:
+    """Return each version's scores on each set: the averages of the evaluations of the
+    whole set that rounds ran on it."""
+    found: dict[int, dict[str, list[dict[str, Any]]]] = {}
+    whole = (db.runs.c.round_id.is_not(None), db.runs.c.tiny.is_(False))
+    for run in evaluations(conn, *whole, db.runs.c.status == "finished"):
+        sets = found.setdefault(run["version"], {})
+        sets.setdefault(run["claim_set"], []).append(run["measures"])
+    return {
+        version: {name: scoring.average(runs) for name, runs in sets.items()}
+        for version, sets in found.items()
+    }
+
+
 @router.post(
     "/api/agent/evaluation", operation_id="ask_for_evaluation", status_code=202
 )
@@ -79,10 +86,20 @@ def ask_for_evaluation(request: EvaluationRequest, _: Handler) -> dict[str, str]
 
 
 @router.post("/api/evaluations", operation_id="create_evaluation")
-def create_evaluation(new: NewEvaluation, conn: Db) -> dict[str, int]:
-    """Create an evaluation over its own copies of a labelled set's claims."""
-    records = labelled(conn, new.claim_set, new.tiny)
-    run_id = add_run(conn, kind="evaluation", **new.model_dump())
+def create_evaluation(new: EvaluationRequest, conn: Db) -> dict[str, int]:
+    """Create an evaluation of the current version."""
+    run_id = add_evaluation(conn, configuration.current(conn), **new.model_dump())
+    return {"run_id": run_id}
+
+
+def add_evaluation(
+    conn: Connection, version: dict[str, Any], claim_set: str, tiny: bool, **run: int
+) -> int:
+    """Create an evaluation over its own copies of a labelled set's claims, and return
+    its id."""
+    records = labelled(conn, claim_set, tiny)
+    labels = {"claim_set": claim_set, "tiny": tiny}
+    run_id = add_run(conn, version, kind="evaluation", **labels, **run)
     copies = []
     for position, record in enumerate(records):
         original = record["claim_id"]
@@ -99,7 +116,7 @@ def create_evaluation(new: NewEvaluation, conn: Db) -> dict[str, int]:
         )
     conn.execute(insert(db.claims), copies)
     db.add_run_claims(conn, run_id, [copy["claim_id"] for copy in copies])
-    return {"run_id": run_id}
+    return run_id
 
 
 @router.get("/api/evaluations", operation_id="list_evaluations")
@@ -107,14 +124,14 @@ def list_evaluations(conn: Db) -> list[dict[str, Any]]:
     """List the evaluations, newest first, with their measures."""
     return [
         {key: value for key, value in evaluation.items() if key != "claims"}
-        for evaluation in evaluations(conn, None)
+        for evaluation in evaluations(conn)
     ]
 
 
 @router.get("/api/evaluations/{run_id}", operation_id="get_evaluation")
 def get_evaluation(run_id: int, conn: Db) -> dict[str, Any]:
     """Get an evaluation with each claim beside the handler's decision."""
-    found = evaluations(conn, run_id)
+    found = evaluations(conn, db.runs.c.run_id == run_id)
     if not found:
         raise HTTPException(404, f"No evaluation {run_id}")
     return found[0]

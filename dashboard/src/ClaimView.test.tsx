@@ -50,7 +50,7 @@ it("shows an approval that is not paid yet", async () => {
 it("says when the claim cannot load", async () => {
   stubApi({});
   renderFor(<ClaimView claimId="CLM-9999" />);
-  expect(await screen.findByText("Could not load CLM-9999.")).toBeDefined();
+  expect(await screen.findByText(/Could not load CLM-9999/)).toBeDefined();
 });
 
 it("offers sign-off on an approval over the limit", async () => {

@@ -64,10 +64,13 @@ it("opens the queue, then a claim", async () => {
   expect(await screen.findByText("Covered by trip delay.")).toBeDefined();
 });
 
-it("opens the instructions", async () => {
-  window.location.hash = "#/instructions";
-  open({ "/api/instructions": { claim: "Read it." } });
-  expect(await screen.findByText("Read it.")).toBeDefined();
+it.each(["Configuration", "Settings"])("opens %s", async (name) => {
+  open({});
+  window.location.hash = `#/${name.toLowerCase()}`;
+  follow(window.location.hash);
+  expect(await screen.findByRole("heading", { level: 1, name })).toBeDefined();
+  const link = screen.getByRole("link", { name });
+  expect(link.getAttribute("aria-current")).toBe("page");
 });
 
 it("opens the scoreboard, then an evaluation", async () => {

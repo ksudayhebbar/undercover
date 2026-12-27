@@ -71,8 +71,7 @@ def test_a_decision_made_just_before_a_stop_is_not_made_again(api, monkeypatch, 
     monkeypatch.setattr(claim.Recorder, "record", real)
     decision = api.get("/api/claims/CLM-1003").json()["decision"]
     if payout > 1000:
-        body = {"handler_id": "HND-01"}
-        api.post("/api/claims/CLM-1003/sign-off", json=body)
+        api.post("/api/claims/CLM-1003/sign-off")
     result = work_alone("CLM-1003", replies)
     assert result == f"CLM-1003: approve ${payout:,.2f}, decided"
     found = api.get("/api/claims/CLM-1003").json()
@@ -98,8 +97,8 @@ def test_a_claim_that_fails_twice_is_left_for_a_handler(api):
 
 def test_a_claim_signed_off_while_the_agent_was_away_is_paid(api, monkeypatch):
     work_alone("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
-    api.post("/api/claims/CLM-1003/sign-off", json={"handler_id": "HND-01"})
-    monkeypatch.setattr(cli, "model", replies)
+    api.post("/api/claims/CLM-1003/sign-off")
+    monkeypatch.setattr(cli, "claim_model", replies)
     cli.main(["CLM-1003"])
     assert api.get("/api/claims/CLM-1003").json()["payment"]["amount"] == 3750
 
@@ -111,7 +110,7 @@ def test_a_claim_held_elsewhere_is_left_alone(api, monkeypatch):
 
 def test_the_cli_keeps_a_rate_limited_claim_in_progress(api, monkeypatch, capsys):
     script = [ModelRateLimitError("429"), *script_for("CLM-1007")]
-    monkeypatch.setattr(cli, "model", swarm(n1007=script))
+    monkeypatch.setattr(cli, "claim_model", swarm(n1007=script))
     cli.main(["CLM-1007"])
     assert "CLM-1007: still in progress (429). Run it again" in capsys.readouterr().out
     cli.main(["CLM-1007"])

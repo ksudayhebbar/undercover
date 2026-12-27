@@ -2,6 +2,7 @@
 
 import json
 import os
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
@@ -12,7 +13,6 @@ from pydantic import SecretStr
 
 BACKEND_URL = "http://localhost:8000"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "openai/gpt-6-luna"
 MODEL_TIMEOUT = 120
 # Long enough to wait for a database connection when many claims are worked at once
 BACKEND_TIMEOUT = 300
@@ -47,27 +47,35 @@ def refusal(response: httpx.Response) -> str:
     return f"Refused ({response.status_code}): {response.json()['detail']}"
 
 
-def instructions() -> str:
-    """Return the claim agent's instructions."""
-    return call("GET", "/api/instructions")["claim"]
+@dataclass(frozen=True)
+class Configuration:
+    """One version of the claim agent's configuration."""
+
+    version: int
+    instructions: str
+    model: str
+    effort: str
 
 
-def model_settings() -> dict[str, str | None]:
-    """Return the model in MODEL_NAME with no reasoning effort set, or the default."""
-    name = os.getenv("MODEL_NAME")
-    return {"model": name or DEFAULT_MODEL, "effort": None if name else "low"}
+def configuration(claim_id: str) -> Configuration:
+    """Return the version to work a claim with."""
+    return Configuration(**call("GET", f"/api/claims/{claim_id}/configuration"))
 
 
-def model() -> ChatOpenAI:
-    """Return the model the agent uses."""
-    settings = model_settings()
+def model(name: str, effort: str) -> ChatOpenAI:
+    """Return a model at a reasoning effort, where default leaves it to the model."""
     return ChatOpenAI(
-        model=settings["model"] or DEFAULT_MODEL,
+        model=name,
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
-        reasoning_effort=settings["effort"],
+        reasoning_effort=None if effort == "default" else effort,
         timeout=MODEL_TIMEOUT,
     )
+
+
+def claim_model(version: Configuration) -> ChatOpenAI:
+    """Return the model a version of the claim agent uses."""
+    return model(version.model, version.effort)
 
 
 def steps(message: BaseMessage) -> list[dict[str, str]]:

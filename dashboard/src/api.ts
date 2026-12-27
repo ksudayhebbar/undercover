@@ -144,7 +144,8 @@ export interface Run {
   status: "running" | "finished" | "stopped";
   agents: number;
   model: string;
-  effort: string | null;
+  effort: string;
+  version: number;
   started_at: string;
   cost: number;
   seconds: number | null;
@@ -177,17 +178,19 @@ export interface Dispatch extends Run {
   } | null;
 }
 
+export interface Measures {
+  decision_accuracy: number;
+  accuracy: number;
+  cost_of_mistakes: number;
+  straight_through: number;
+  cost_per_claim: number;
+  seconds_per_claim: number;
+}
+
 export interface Evaluation extends Run {
   claim_set: "evaluation" | "held_out";
   tiny: boolean;
-  measures: {
-    decision_accuracy: number;
-    accuracy: number;
-    cost_of_mistakes: number;
-    straight_through: number;
-    cost_per_claim: number;
-    seconds_per_claim: number;
-  } | null;
+  measures: Measures | null;
 }
 
 export interface ScoredClaim extends RunClaim {

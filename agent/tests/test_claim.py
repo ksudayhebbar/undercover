@@ -1,5 +1,7 @@
 import json
+import re
 from contextlib import nullcontext
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import httpx
@@ -123,15 +125,15 @@ def test_the_model_calls_are_counted_across_a_resume(api, monkeypatch, saver):
     api.post("/api/claims/CLM-1001/start")
     stopped = StoppingModel(messages=iter(looking(2)))
     with pytest.raises(KeyboardInterrupt):
-        claim.work(JOB, stopped, saver)
+        claim.work(JOB, "Work it.", stopped, saver)
     with pytest.raises(claim.TooManyModelCalls):
-        claim.work(JOB, replies(*looking(2)), saver)
+        claim.work(JOB, "Work it.", replies(*looking(2)), saver)
 
 
 def test_thirty_model_calls_fit_in_the_graph(api, saver):
     api.post("/api/claims/CLM-1001/start")
     with pytest.raises(claim.TooManyModelCalls, match="30 model calls"):
-        claim.work(JOB, replies(*looking(31)), saver)
+        claim.work(JOB, "Work it.", replies(*looking(31)), saver)
 
 
 def test_a_refused_decision_goes_back_to_the_model(api, monkeypatch):
@@ -184,7 +186,7 @@ def test_the_wait_for_a_sign_off_is_not_counted(api, monkeypatch):
     monkeypatch.setattr(claim.time, "perf_counter", lambda: clock[0])
     work_alone("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
     clock[0] += 3600
-    api.post("/api/claims/CLM-1003/sign-off", json={"handler_id": "HND-01"})
+    api.post("/api/claims/CLM-1003/sign-off")
     assert work_alone("CLM-1003", replies).endswith("decided")
     with db.engine().connect() as conn:
         assert conn.scalar(select(func.sum(db.work.c.seconds))) == 0
@@ -193,22 +195,21 @@ def test_the_wait_for_a_sign_off_is_not_counted(api, monkeypatch):
 def test_instructions_come_from_the_backend(api, saver):
     work_alone("CLM-1005", factory(decide("CLM-1005", "decline", 0.0)))
     messages = saver.get(thread_of(saver))["channel_values"]["messages"]
-    assert messages[0].text == api.get("/api/instructions").json()["claim"]
+    assert messages[0].text.startswith("# Working a claim")
     assert "pay_claim" not in messages[0].text
 
 
-def test_model_name(monkeypatch):
+def test_the_model_comes_from_the_version(api, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
-    default = main.model()
-    assert (default.model_name, default.reasoning_effort) == (
+    version = main.claim_model(main.configuration("CLM-1001"))
+    assert (version.model_name, version.reasoning_effort) == (
         "openai/gpt-6-luna",
         "low",
     )
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
-    chosen = main.model()
+    chosen = main.claim_model(main.configuration("CLM-1001"))
     assert (chosen.model_name, chosen.reasoning_effort) == ("openrouter/free", None)
-    assert main.model_settings() == {"model": "openrouter/free", "effort": None}
 
 
 def test_the_payout_tool_applies_the_rules(api):
@@ -254,3 +255,12 @@ def test_a_claim_is_traced_in_the_session_of_its_thread(monkeypatch):
     with tracing("CLM-1001-test") as callbacks:
         assert callbacks == ["handler"]
     assert seen == ["CLM-1001-test"]
+
+
+def test_the_claim_agent_has_no_way_to_the_scores():
+    parts = ("claim", "harness", "dispatcher", "main")
+    source = "".join(Path(f"agent/{part}.py").read_text() for part in parts)
+    paths = re.findall(r'"(/api/[^"]*)"', source)
+    assert "/api/claims/{claim_id}/configuration" in paths
+    kept_away = ("evaluation", "round", "configurations", "settings", "recipe")
+    assert not [path for path in paths if any(word in path for word in kept_away)]

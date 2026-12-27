@@ -36,12 +36,13 @@ it("lists the claims with their status and decision", async () => {
   expect(screen.getByText("Decided")).toBeDefined();
   expect(screen.getByText("Waiting")).toBeDefined();
   expect(screen.getByText("Left for a handler")).toBeDefined();
-  expect(screen.getByText("Approve $420.00")).toBeDefined();
+  expect(screen.getByText("Approve")).toBeDefined();
+  expect(screen.getAllByText("$420.00")).toHaveLength(4);
   expect(screen.getAllByText("Trip delay")).toHaveLength(3);
 });
 
 it("says when the queue cannot load", async () => {
   stubApi({});
   render(<Queue />);
-  expect(await screen.findByText("Could not load the queue.")).toBeDefined();
+  expect(await screen.findByText(/Could not load the queue/)).toBeDefined();
 });

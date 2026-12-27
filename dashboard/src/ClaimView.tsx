@@ -1,4 +1,5 @@
 import { label, money, time, type ClaimDetail, type Decision } from "./api";
+import { PageHeader } from "./PageHeader";
 import { useHandlerName } from "./session";
 import { SignOff } from "./SignOff";
 import { StatusBadge } from "./StatusBadge";
@@ -51,7 +52,7 @@ function DecisionPanel({
 }>) {
   return (
     <section className="panel">
-      <h3>Decision</h3>
+      <h2>Decision</h2>
       {decision ? (
         <>
           <p className="decision">
@@ -77,25 +78,39 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
     CLAIM_POLL_MS,
   );
 
-  if (error) return <p className="error">Could not load {claimId}.</p>;
-  if (!detail) return <p>Loading {claimId}</p>;
+  if (!detail)
+    return (
+      <p className={error ? "panel error" : "panel muted"}>
+        {error
+          ? `Could not load ${claimId}. This page tries again every second.`
+          : `Loading ${claimId}`}
+      </p>
+    );
   const { claim, policy, customer } = detail;
 
   return (
-    <div className="claim">
-      <header className="claim-header">
-        {detail.run_id === null ? (
-          <a href="#/">Back to the queue</a>
-        ) : (
-          <a href={`#/scoreboard/${String(detail.run_id)}`}>
-            Back to the evaluation
-          </a>
-        )}
-        <h2>
-          <span className="mono">{claim.claim_id}</span> {claim.summary}
-        </h2>
-        <StatusBadge status={claim.status} />
-      </header>
+    <>
+      {detail.run_id === null ? (
+        <a className="back" href="#/">
+          Back to the queue
+        </a>
+      ) : (
+        <a className="back" href={`#/scoreboard/${String(detail.run_id)}`}>
+          Back to the evaluation
+        </a>
+      )}
+      <PageHeader
+        title={
+          <span className="panel-title">
+            <span>
+              <span className="mono">{claim.claim_id}</span> {claim.summary}
+            </span>
+            <StatusBadge status={claim.status} />
+          </span>
+        }
+      >
+        The claim in full, what the agent decided and how it got there.
+      </PageHeader>
 
       <div className="columns">
         <div>
@@ -103,7 +118,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
           <Steps claimId={claim.claim_id} />
 
           <section className="panel">
-            <h3>The claim</h3>
+            <h2>The claim</h2>
             <dl>
               <dt>Type</dt>
               <dd>{label(claim.claim_type)}</dd>
@@ -134,10 +149,10 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
           </section>
 
           <section className="panel">
-            <h3>Documents</h3>
+            <h2>Documents</h2>
             {claim.documents.map((doc) => (
               <article key={doc.name} className="document">
-                <h4>{doc.name}</h4>
+                <h3>{doc.name}</h3>
                 <p>{doc.content}</p>
               </article>
             ))}
@@ -146,7 +161,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
 
         <div>
           <section className="panel">
-            <h3>Policy</h3>
+            <h2>Policy</h2>
             <dl>
               <dt>Policy</dt>
               <dd className="mono">{policy.policy_id}</dd>
@@ -167,11 +182,11 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
           </section>
 
           <section className="panel">
-            <h3>Customer</h3>
+            <h2>Customer</h2>
             <p>
               {customer.name}, a customer since {customer.customer_since}
             </p>
-            <h4>Earlier claims</h4>
+            <h3>Earlier claims</h3>
             {customer.previous_claims.length === 0 ? (
               <p>None</p>
             ) : (
@@ -187,6 +202,6 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
           </section>
         </div>
       </div>
-    </div>
+    </>
   );
 }

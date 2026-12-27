@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 
 from agent import progress, tracing
 from agent.harness import WAITABLE, work_claim
-from agent.main import model
+from agent.main import claim_model
 
 
 def main(args: list[str]) -> None:
@@ -16,7 +16,7 @@ def main(args: list[str]) -> None:
     parser.add_argument("claim_ids", nargs="+", help="the claims to work, in order")
     for claim_id in parser.parse_args(args).claim_ids:
         try:
-            print(work_claim(claim_id, None, model), flush=True)
+            print(work_claim(claim_id, None, claim_model), flush=True)
         except WAITABLE as error:
             print(f"{claim_id}: still in progress ({error}). Run it again", flush=True)
 

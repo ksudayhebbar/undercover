@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from agent import progress, tracing
 from agent.dispatcher import work_run
 from agent.harness import work_claim
-from agent.main import call, model, model_settings
+from agent.main import call, claim_model
 
 # Held while a run is going, and while the service starts
 RUN = Lock()
@@ -64,12 +64,10 @@ def start(create: str, request: DispatchRequest) -> dict[str, str]:
     if not RUN.acquire(blocking=False):
         raise HTTPException(409, "A run is already going, or the agent is starting")
 
-    body = {**request.model_dump(), **model_settings()}
-
     def work() -> None:
         try:
-            run_id = call("POST", create, body)["run_id"]
-            work_run(run_id, request.agents, model)
+            run_id = call("POST", create, request.model_dump())["run_id"]
+            work_run(run_id, request.agents, claim_model)
         except Exception as error:  # the next run must still be able to start
             print(f"The run stopped: {error!r}", flush=True)
             call("POST", "/api/runs/stop")
@@ -94,7 +92,7 @@ def start_evaluation(request: EvaluationRequest) -> dict[str, str]:
 
 
 def resume(claim_id: str) -> None:
-    print(work_claim(claim_id, None, model), flush=True)
+    print(work_claim(claim_id, None, claim_model), flush=True)
     tracing.flush()
 
 

@@ -1,13 +1,17 @@
 import { duration, modelCost, money, type Dispatch, type Run } from "./api";
 import { StartRun } from "./StartRun";
-import { StatusBadge } from "./StatusBadge";
+import { RunBadge, StatusBadge } from "./StatusBadge";
 import { usePolling } from "./usePolling";
 
 export function RunFacts({ run }: Readonly<{ run: Run }>) {
   return (
     <p className="muted">
-      {run.agents} at once on <span className="mono">{run.model}</span>,
-      reasoning effort {run.effort ?? "none"}. Model cost{" "}
+      Version{" "}
+      <a className="mono" href={`#/configuration/${String(run.version)}`}>
+        {run.version}
+      </a>{" "}
+      on <span className="mono">{run.model}</span>, reasoning effort{" "}
+      {run.effort}, {run.agents} at once. Model cost{" "}
       <span className="mono">{modelCost(run.cost)}</span>
       {run.seconds !== null && (
         <>
@@ -78,9 +82,12 @@ export function RunPanel() {
       />
       {run && (
         <>
-          <h3>
-            Run <span className="mono">{run.run_id}</span> {run.status}
-          </h3>
+          <div className="panel-title">
+            <h3>
+              Run <span className="mono">{run.run_id}</span>
+            </h3>
+            <RunBadge status={run.status} />
+          </div>
           <RunFacts run={run} />
           {run.summary && <Summary summary={run.summary} />}
           <ul className="run-claims">

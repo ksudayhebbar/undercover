@@ -43,10 +43,10 @@ export function Steps({ claimId }: Readonly<{ claimId: string }>) {
 
   return (
     <section className="panel">
-      <h3>What the agent did</h3>
+      <h2>What the agent did</h2>
       {reads.length > 0 && (
         <>
-          <h4>Sections read</h4>
+          <h3>Sections read</h3>
           <ul className="reads">
             {reads.map((step) => (
               <li key={step.id}>{step.content}</li>

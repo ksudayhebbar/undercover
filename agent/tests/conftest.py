@@ -107,7 +107,7 @@ class ClaimModel(StubModel):
 def swarm(**scripts):
     """Make a factory of stub models, with a script for some claims by number."""
     found = {f"CLM-{number[1:]}": script for number, script in scripts.items()}
-    return lambda: ClaimModel(messages=iter([]), scripts=found)
+    return lambda _: ClaimModel(messages=iter([]), scripts=found)
 
 
 def decide(claim_id, decision="approve", payout=420.0):
@@ -139,4 +139,4 @@ def work_alone(claim_id, make_model):
 def factory(*models):
     """Hand out the given models in turn, one each time a model is made."""
     found = iter(models)
-    return lambda: next(found)
+    return lambda _: next(found)

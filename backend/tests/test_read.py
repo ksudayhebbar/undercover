@@ -40,13 +40,6 @@ def test_unknown_claim(client):
     assert client.get("/api/claims/CLM-9999").status_code == 404
 
 
-def test_instructions(client):
-    found = client.get("/api/instructions").json()
-    assert found["claim"].startswith("# Working a claim")
-    assert "list_sections" in found["claim"]
-    assert list(found) == ["claim"]
-
-
 def test_instructions_never_draw_on_the_answer_key():
     for source in Path("backend/instructions").glob("*.md"):
         assert "evals" not in source.read_text(), source

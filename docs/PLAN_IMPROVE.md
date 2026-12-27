@@ -60,13 +60,13 @@ These are the steps in "Setting up for the product" at the end of `labs/week2day
 - `runs` records the version, and `decisions` the approval limit
 - The Configuration page in place of the Instructions page: the current version, every version with its held-out scores, and the diff of any version from the one before
 - The Settings page: every handler sees the settings, and only a senior handler can change them, after a confirmation. The page also lists the models allowed and sets the appearance (light, dark or as the computer), which the browser remembers
-- [ ] pytest: a dispatch and an evaluation each record the current version, and the claim agent works from that version's instructions and model
-- [ ] pytest: `get_configuration` holds no scores, and the claim agent's client still can't reach the scores, the rounds or the handlers' decisions
-- [ ] pytest: a new approval limit applies to the next decision, and a payout held under the old limit still needs a sign-off
-- [ ] pytest: Marcus Oyelaran's settings change is refused with a 403. Dana Whitfield's change is recorded with her name and the time
-- [ ] pytest: with `MODEL_NAME` set, that model is the only one allowed, at `default` with a price of 0
-- [ ] vitest: the Configuration page's versions and diff, the Settings page for both kinds of handler, and the theme switch
-- [ ] In the browser, signed in through the stand-in: the Configuration page shows version 1, and a changed setting stays changed after a reload
+- [x] pytest: a dispatch and an evaluation each record the current version, and the claim agent works from that version's instructions and model
+- [x] pytest: `get_configuration` holds no scores, and the claim agent's client still can't reach the scores, the rounds or the handlers' decisions
+- [x] pytest: a new approval limit applies to the next decision, and a payout held under the old limit still needs a sign-off
+- [x] pytest: Marcus Oyelaran's settings change is refused with a 403. Dana Whitfield's change is recorded with her name and the time
+- [x] pytest: with `MODEL_NAME` set, that model is the only one allowed, at `default` with a price of 0
+- [x] vitest: the Configuration page's versions and diff, the Settings page for both kinds of handler, and the theme switch
+- [x] In the browser, signed in through the stand-in: the Configuration page shows version 1, and a changed setting stays changed after a reload
 
 ## Phase 3: The judge
 
