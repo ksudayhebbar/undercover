@@ -14,7 +14,7 @@ The pre-commit hook runs the format, lint, type and unit test checks on every co
 
 ## Planning
 
-When asked to plan, as in "Please plan the pilot", write the plan to `docs/PLAN.md` and write no code.
+When asked to plan, as in "Please plan the pilot", write the plan to `docs/PLAN.md` and write no code. Later plans go in documents of their own, such as `docs/PLAN_IMPROVE.md`, and are ticked off there.
 
 - Split the work into phases, usually 5 or 6, each building on the last.
 - Give each phase detailed success criteria that you can verify yourself: tests that pass, commands and their output, API calls and their responses, and pages you check in the browser with the Playwright MCP server. Write each one as a checkbox.
@@ -33,7 +33,7 @@ When the last phase is done, run `npm run check` and report the results.
 
 ## Rules
 
-- Add tests with each change. Tests never call a model; use a stub model. They never reach Supabase, Langfuse or the agent's real service either.
+- Add tests with each change. Tests never call a model; use a stub model. They never reach the judge, Supabase, Langfuse or the agent's real service either: the end-to-end tests have stand-ins in `e2e/` for the agent's service, Supabase Auth and the judge.
 - Outside a plan, commit each change once you have checked it.
 - Run `npm run check` before you hand work over.
 - Never use `git commit --no-verify`.

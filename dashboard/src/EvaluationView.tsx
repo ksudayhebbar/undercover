@@ -4,6 +4,7 @@ import {
   modelCost,
   money,
   setName,
+  type DecisionKind,
   type EvaluationDetail,
   type ScoredClaim,
 } from "./api";
@@ -11,6 +12,17 @@ import { PageHeader } from "./PageHeader";
 import { RunFacts } from "./RunPanel";
 import { RunBadge, StatusBadge } from "./StatusBadge";
 import { usePolling } from "./usePolling";
+
+function DecisionCell({
+  decision,
+  payout,
+}: Readonly<{ decision: DecisionKind; payout: number }>) {
+  return (
+    <div className="split">
+      {label(decision)} <span className="mono">{money(payout)}</span>
+    </div>
+  );
+}
 
 function yesOrNo(chance: number): string {
   return chance >= 0.5 ? "Yes" : "No";
@@ -41,42 +53,53 @@ function Row({
 }: Readonly<{ claim: ScoredClaim; finished: boolean }>) {
   const scored = finished || claim.decision !== null;
   return (
-    <tr>
-      <td className="mono">
-        <a href={`#/claims/${claim.claim_id}`}>{claim.claim_id}</a>
-      </td>
-      <td>
-        {label(claim.handler_decision)}{" "}
-        <span className="mono">{money(claim.handler_payout)}</span>
-      </td>
-      <td>
-        {claim.decision ? (
-          <>
-            {label(claim.decision)}{" "}
-            <span className="mono">{money(claim.payout ?? 0)}</span>
-          </>
-        ) : (
-          <StatusBadge status={claim.status} />
-        )}
-      </td>
-      <td>
-        {scored &&
-          (claim.right ? (
-            <span className="badge badge-right">Right</span>
+    <>
+      <tr>
+        <td className="mono">
+          <a href={`#/claims/${claim.claim_id}`}>{claim.claim_id}</a>
+        </td>
+        <td>
+          <DecisionCell
+            decision={claim.handler_decision}
+            payout={claim.handler_payout}
+          />
+        </td>
+        <td>
+          {claim.decision ? (
+            <DecisionCell
+              decision={claim.decision}
+              payout={claim.payout ?? 0}
+            />
           ) : (
-            <span className="badge badge-miss">
-              {claim.decision_right ? "Wrong amount" : "Wrong decision"}
-            </span>
-          ))}
-      </td>
-      <td className="number">{scored && money(claim.mistake_cost)}</td>
-      <td>
-        {(claim.grade !== null || finished) && <GradeCell claim={claim} />}
-      </td>
-      <td>{claim.reason}</td>
-      <td className="number">{modelCost(claim.cost)}</td>
-      <td className="number">{duration(claim.seconds)}</td>
-    </tr>
+            <StatusBadge status={claim.status} />
+          )}
+        </td>
+        <td>
+          {scored &&
+            (claim.right ? (
+              <span className="badge badge-right">Right</span>
+            ) : (
+              <span className="badge badge-miss">
+                {claim.decision_right ? "Wrong amount" : "Wrong decision"}
+              </span>
+            ))}
+        </td>
+        <td className="number">{scored && money(claim.mistake_cost)}</td>
+        <td>
+          {(claim.grade !== null || finished) && <GradeCell claim={claim} />}
+        </td>
+        <td className="number">{modelCost(claim.cost)}</td>
+        <td className="number">{duration(claim.seconds)}</td>
+      </tr>
+      {claim.reason && (
+        <tr className="detail">
+          <td />
+          <td colSpan={7}>
+            <span className="muted">The agent's reason:</span> {claim.reason}
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
@@ -129,7 +152,6 @@ export function EvaluationView({ runId }: Readonly<{ runId: string }>) {
                 <th>Result</th>
                 <th className="number">Cost of mistake</th>
                 <th>Grade</th>
-                <th>The agent's reason</th>
                 <th className="number">Model cost</th>
                 <th className="number">Time</th>
               </tr>

@@ -211,8 +211,8 @@ function Loaded({ data }: Readonly<{ data: PlatformSettings }>) {
     <>
       {!handler.can_approve_over_limit && (
         <p className="notice">
-          You can see these settings but not change them. Changing one needs a
-          handler who can sign off payouts over the limit.
+          You can see these settings but not change them. Only a senior handler
+          can change a setting, so ask one if something needs to change.
         </p>
       )}
       {GROUPS.map((group) => (

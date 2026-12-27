@@ -111,6 +111,16 @@ export function time(value: string): string {
   return times.format(new Date(value));
 }
 
+// Dates have no time, so they are read and shown in UTC
+const dates = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
+
+export function day(value: string): string {
+  return dates.format(new Date(value));
+}
+
 export const STATUS_LABELS: Record<Status, string> = {
   waiting: "Waiting",
   in_progress: "In progress",

@@ -40,7 +40,9 @@ export function StartRun({
       <button type="submit" disabled={busy}>
         {button}
       </button>
-      {accepted && <p className="muted">The agent has it.</p>}
+      {accepted && (
+        <p className="muted">Started. Progress shows on this page.</p>
+      )}
       {problem && (
         <p className="error" role="alert">
           {problem}

@@ -27,24 +27,40 @@ When a payout needs a handler's sign-off, the agent stops and waits, keeping eve
 
 If the agent is stopped partway through a claim, the next dispatch carries it on from where it got to, and that doesn't count as a new attempt.
 
+## Signing in
+
+Handlers sign in to the dashboard with their email address and password, and every page needs a signed-in handler. There is no sign-up. Every action a handler takes is recorded as theirs. Only a senior handler, who can sign off payouts over the limit, may sign off a payout, change a setting, start or stop a round of improvement, or approve or reject the improver's proposals. When anyone else looks at one of these, the page says what they can't do and why. Dana Whitfield is our senior handler.
+
 ## Checking the agent's work
 
 From the Scoreboard page a handler starts an evaluation on one of our two labelled sets, whole or just its five tiny claims. It works its own copies of the claims, the same way a dispatch does. The copies stay out of the queue, and nobody can sign them off.
+
+A judge grades each of the agent's explanations against our handler's, from F to A, and says whether the grounds and the section are the same.
+
+## Improving the agent
+
+The claim agent's instructions, model and reasoning effort are kept in versions, and every dispatch uses the current one. A second agent, the improver, works in rounds to find a better version, following a recipe it also improves. Only one round is open at a time.
+
+In a round the improver reads the current version's results and proposes a change, which waits for a senior handler. A rejection's reason goes back to the improver, which may propose again. An approved change is evaluated once on the evaluation set and twice on the held-out set, and our rule keeps it or rolls it back. It is kept when it meets our objectives on the held-out set, at least one measure improves by more than the noise and none gets worse by more than the tolerance. The improver then proposes a new recipe, which waits for a senior handler in the same way.
+
+The improver can't change the objectives, the noise and tolerance, the spending limit, the models allowed, the approval limit, the evaluation sets or the judge. Nothing it proposes takes effect until a handler approves it. A round's spending limit covers the improver, its evaluations and the judge. A round stopped before its verdict leaves the current version as it was.
 
 ## What the team needs to see
 
 - The queue, with where each claim stands: waiting, in progress, waiting for sign-off, decided or left for a handler.
 - The latest dispatch: each of its claims and where it stands, its model cost and time, and its summary when it finishes.
-- The scoreboard: each evaluation, newest first, with how often the agent matched our handlers, what its mistakes cost, how many claims went straight through, and its model cost and time. Each opens to its claims, with the handler's decision beside the agent's.
+- The scoreboard: each evaluation, newest first, with how often the agent matched our handlers, what its mistakes cost, how many claims went straight through, the judge's average grade, and its model cost and time. Each opens to its claims, with the handler's decision beside the agent's.
 - Each claim in full, with the agent's decision and its reasons, and the sections the agent read.
 - What the agent is doing on a claim while it works, step by step.
-- The agent's instructions for working a claim, read only.
+- The claim agent's current configuration, and every version with its held-out scores and what it changed.
+- Where a round of improvement has got to, any proposal waiting for a decision, the rounds so far with their verdicts and costs, and the recipe's versions.
+- The platform's settings, which a senior handler can change, each change with who made it and when.
 
 ## Rules
 
-- A payout over $1,000 needs a handler's sign-off. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay.
+- A payout over the approval limit, a setting that starts at $1,000, needs a senior handler's sign-off. A new limit applies to the decisions recorded after it. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay.
 - Decisions follow the policy wording, and the claims manual where the wording leaves something open.
-- Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The agent must never see them.
+- Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them. The improver reads those on the evaluation set, and of the held-out set it sees the scores only.
 - Amounts are in US dollars.
 
 ## Our records
@@ -53,6 +69,5 @@ Everything is in `data/`, described in `data/README.md`: the claims queue, the p
 
 ## Not for now
 
-- No sign-in. Everyone who uses the screens sees everything.
 - No real payments.
 - No messages to customers.

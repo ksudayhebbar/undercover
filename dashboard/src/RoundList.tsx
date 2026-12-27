@@ -123,7 +123,9 @@ export function RoundList({ rounds }: Readonly<{ rounds: Round[] }>) {
             <th>Tried</th>
             <th className="number">Recipe</th>
             <th className="number">Accuracy</th>
-            <th className="number">Grade, 0 to 3</th>
+            <th className="number">
+              Grade, <span className="nowrap">0 to 3</span>
+            </th>
             <th className="number">Cost per claim</th>
             <th className="number">Time per claim</th>
             <th className="number">Round cost</th>

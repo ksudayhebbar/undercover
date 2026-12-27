@@ -49,7 +49,9 @@ test("a dispatch started on the dashboard reaches the agent", async ({
   await signIn(page);
   await page.getByLabel("Claim agents at once").fill("7");
   await page.getByRole("button", { name: "Start a dispatch" }).click();
-  await expect(page.getByText("The agent has it.")).toBeVisible();
+  await expect(
+    page.getByText("Started. Progress shows on this page."),
+  ).toBeVisible();
   await reached(request, '/dispatches {"agents":7}');
 
   const runId = await create(request, "/api/dispatches", NEW);

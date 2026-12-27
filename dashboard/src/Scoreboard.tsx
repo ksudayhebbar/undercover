@@ -39,7 +39,9 @@ function Row({ evaluation }: Readonly<{ evaluation: Evaluation }>) {
         <span className="muted">
           <span className="mono">{evaluation.model}</span>
           <br />
-          {label(evaluation.effort)} effort, {evaluation.agents} at once
+          <span className="nowrap">
+            {label(evaluation.effort)} effort, {evaluation.agents} at once
+          </span>
         </span>
       </td>
       <td>
@@ -132,7 +134,9 @@ export function Scoreboard() {
                   <th>Status</th>
                   <th className="number">Decision accuracy</th>
                   <th className="number">Accuracy</th>
-                  <th className="number">Grade, 0 to 3</th>
+                  <th className="number">
+                    Grade, <span className="nowrap">0 to 3</span>
+                  </th>
                   <th className="number">Cost of mistakes</th>
                   <th className="number">Straight-through</th>
                   <th className="number">Cost per claim</th>

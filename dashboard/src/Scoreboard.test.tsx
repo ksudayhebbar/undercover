@@ -55,7 +55,9 @@ it("starts an evaluation on the set chosen", async () => {
   });
   fireEvent.click(screen.getByLabelText("Only the five tiny claims"));
   fireEvent.click(screen.getByRole("button", { name: "Start an evaluation" }));
-  expect(await screen.findByText("The agent has it.")).toBeDefined();
+  expect(
+    await screen.findByText("Started. Progress shows on this page."),
+  ).toBeDefined();
   expect(fetchMock).toHaveBeenCalledWith(
     "/api/agent/evaluation",
     expect.objectContaining({

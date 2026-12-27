@@ -222,6 +222,7 @@ main > * + *,
 
 .scroll {
   overflow-x: auto;
+  margin-inline: -0.75rem;
 }
 
 table {
@@ -246,6 +247,15 @@ td:last-child {
   padding-right: 0;
 }
 
+/* Lines up with the panel, with room at the ends for a selected row */
+.scroll :is(th, td):first-child {
+  padding-left: 0.75rem;
+}
+
+.scroll :is(th, td):last-child {
+  padding-right: 0.75rem;
+}
+
 th {
   color: var(--muted);
   font-size: 0.85rem;
@@ -261,8 +271,11 @@ tr.selected td {
   background: var(--soft);
 }
 
-tr.selected td:first-child {
-  padding-left: 0.75rem;
+/* A second row that carries on the one above */
+tbody .detail td {
+  border-top: none;
+  padding-top: 0;
+  padding-bottom: 1rem;
 }
 
 .total td {
@@ -271,6 +284,12 @@ tr.selected td:first-child {
 
 .number {
   text-align: right;
+}
+
+.split {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
 td.number,
@@ -400,6 +419,12 @@ input[type="radio"] {
   gap: 0.75rem 1.25rem;
 }
 
+.start-run label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .start-run input[type="number"] {
   width: 4.5rem;
 }
@@ -503,7 +528,7 @@ dd {
   list-style: none;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
   gap: 0.4rem 1.5rem;
 }
 
@@ -528,12 +553,6 @@ dd {
 }
 
 /* A round of improvement */
-
-tbody .detail td {
-  border-top: none;
-  padding-top: 0;
-  padding-bottom: 1rem;
-}
 
 .progress {
   list-style: none;
@@ -707,7 +726,7 @@ summary {
   cursor: pointer;
 }
 
-summary + * {
+details > * + * {
   margin-top: 0.75rem;
 }
 

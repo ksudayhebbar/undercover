@@ -201,7 +201,9 @@ export function Configuration({
                   <th>Status</th>
                   <th>Model</th>
                   <th className="number">Accuracy</th>
-                  <th className="number">Grade, 0 to 3</th>
+                  <th className="number">
+                    Grade, <span className="nowrap">0 to 3</span>
+                  </th>
                   <th className="number">Cost per claim</th>
                   <th className="number">Time per claim</th>
                 </tr>

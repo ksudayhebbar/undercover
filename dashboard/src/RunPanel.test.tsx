@@ -53,7 +53,9 @@ it("starts a dispatch with the number of agents chosen", async () => {
   expect(agents).toHaveProperty("value", "3");
   fireEvent.change(agents, { target: { value: "25" } });
   fireEvent.click(screen.getByRole("button", { name: "Start a dispatch" }));
-  expect(await screen.findByText("The agent has it.")).toBeDefined();
+  expect(
+    await screen.findByText("Started. Progress shows on this page."),
+  ).toBeDefined();
   expect(fetchMock).toHaveBeenCalledWith(
     "/api/agent/dispatch",
     expect.objectContaining({ body: JSON.stringify({ agents: 25 }) }),

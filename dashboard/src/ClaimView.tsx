@@ -1,4 +1,11 @@
-import { label, money, time, type ClaimDetail, type Decision } from "./api";
+import {
+  day,
+  label,
+  money,
+  time,
+  type ClaimDetail,
+  type Decision,
+} from "./api";
 import { PageHeader } from "./PageHeader";
 import { useHandlerName } from "./session";
 import { SignOff } from "./SignOff";
@@ -124,13 +131,20 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
               <dd>{label(claim.claim_type)}</dd>
               <dt>Incident</dt>
               <dd>
-                {claim.incident_date}, {claim.incident_location}
+                {day(claim.incident_date)}, {claim.incident_location}
               </dd>
               <dt>Submitted</dt>
-              <dd>{claim.submitted_on}</dd>
+              <dd>{day(claim.submitted_on)}</dd>
             </dl>
             <p className="story">{claim.story}</p>
             <table>
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Category</th>
+                  <th className="number">Amount</th>
+                </tr>
+              </thead>
               <tbody>
                 {claim.items.map((item) => (
                   <tr key={item.description}>
@@ -170,11 +184,11 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
               <dt>Add-ons</dt>
               <dd>{detail.add_ons.map((a) => a.name).join(", ") || "None"}</dd>
               <dt>Bought</dt>
-              <dd>{policy.purchased_on}</dd>
+              <dd>{day(policy.purchased_on)}</dd>
               <dt>Trip</dt>
               <dd>
-                {policy.trip.destination}, {policy.trip.departs_on} to{" "}
-                {policy.trip.returns_on}
+                {policy.trip.destination}, {day(policy.trip.departs_on)} to{" "}
+                {day(policy.trip.returns_on)}
               </dd>
               <dt>Travelers</dt>
               <dd>{policy.travelers.join(", ")}</dd>
@@ -184,7 +198,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
           <section className="panel">
             <h2>Customer</h2>
             <p>
-              {customer.name}, a customer since {customer.customer_since}
+              {customer.name}, a customer since {day(customer.customer_since)}
             </p>
             <h3>Earlier claims</h3>
             {customer.previous_claims.length === 0 ? (
@@ -194,7 +208,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
                 {customer.previous_claims.map((prior) => (
                   <li key={prior.claim_id}>
                     <span className="mono">{prior.claim_id}</span>,{" "}
-                    {prior.filed_on}: {prior.summary} ({prior.outcome})
+                    {day(prior.filed_on)}: {prior.summary} ({prior.outcome})
                   </li>
                 ))}
               </ul>

@@ -116,10 +116,10 @@ These are the steps in "Setting up for the product" at the end of `labs/week2day
 - [ ] I report how far version 1's two held-out runs differed on each measure, beside the noise and the tolerance
 - [ ] A dispatch at N=25 on the current version. Signed in as Marcus Oyelaran, a held payout can't be signed off and the settings can't be changed. Signed in as Dana Whitfield, the same payout is signed off and paid
 - [ ] The checks still open in `docs/PLAN_SWARM.md`, on the same reseed: a dispatch at N=3 is killed on port 8002 and the N=25 dispatch carries its claims on; how the time per claim compares with N=3; at most 12 connections; a sign-off pays within five seconds; Langfuse finds the dispatch's claims by their tag; one claim's cost matches OpenRouter's; and the held-out set's five `tiny` claims at N=5 are on the scoreboard
-- [ ] Screenshots of every page in light and dark mode. A fresh subagent reviews them once, as a senior product designer would, against `docs/BRAND.md` and point 8 of the brief, and I fix what it finds
+- [x] Screenshots of every page in light and dark mode. A fresh subagent reviews them once, as a senior product designer would, against `docs/BRAND.md` and point 8 of the brief, and I fix what it finds (done on stand-in data, before the live runs)
 - [ ] I report what the live checks spent, which should be under $1 on GPT-6 Luna
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md`, `docs/STATUS.md` and `data/README.md` describe the product as it now is
-- [ ] `npm run check` is green with `.env` moved out of the way
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md`, `docs/STATUS.md` and `data/README.md` describe the product as it now is
+- [x] `npm run check` is green with `.env` moved out of the way
 
 ## Limits to know about
 
