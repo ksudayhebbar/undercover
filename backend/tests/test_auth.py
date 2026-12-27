@@ -13,6 +13,9 @@ HANDLER_ACTIONS = {
     "ask_for_dispatch",
     "ask_for_evaluation",
     "change_setting",
+    "ask_for_round",
+    "answer_proposal",
+    "stop_round",
 }
 OTHER_KEY = ec.generate_private_key(ec.SECP256R1())
 

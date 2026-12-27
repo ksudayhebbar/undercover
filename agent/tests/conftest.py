@@ -23,6 +23,7 @@ def saver(monkeypatch) -> InMemorySaver:
     """Save the agent's progress in memory, for as long as the test runs."""
     memory = InMemorySaver()
     monkeypatch.setattr(progress, "saved", lambda _: nullcontext(memory))
+    monkeypatch.setattr(progress, "improver_saver", lambda: memory)
     monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
     return memory
 

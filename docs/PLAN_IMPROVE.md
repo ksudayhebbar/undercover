@@ -88,15 +88,15 @@ These are the steps in "Setting up for the product" at the end of `labs/week2day
 - The service's `start_round`, `decide_proposal` and `stop_round`, behind the backend's routes, which a senior handler calls. The service records the decision and the handler before it resumes the improver
 - The round's evaluations work through the dispatcher, each claim in a fresh `contextvars.Context`
 - Langfuse: the improver's work goes in one session named after the round, and its evaluations' claims are tagged with the round as well as the run
-- [ ] pytest: the rule on measures worked out by hand: a version kept, one rolled back for missing an objective, one for a measure worse than its tolerance, one for no measure better than its noise, and one with no grade. Cost and time are compared as fractions of the old value, accuracy and the grade as differences
-- [ ] pytest: a version's scores average only the whole-set evaluations its rounds ran, not tiny ones or Scoreboard ones
-- [ ] pytest: the improver's view has the wrong claims and the five right ones explained least well, with the handlers' reasons, and nothing from the held-out set but its scores
-- [ ] pytest on a stub model: a proposal changes nothing until it's approved; a rejection's reason reaches the improver; a proposal outside the models allowed goes back to the improver without reaching a handler
-- [ ] pytest: an approval while a dispatch runs is refused, saying what is running, and nothing is recorded
-- [ ] pytest: an evaluation is refused when its estimate is more than what's left; one cut short by the limit shows as stopped, and its version is rolled back
-- [ ] pytest: a round stopped before its verdict leaves the current version as it was, and one stopped after it keeps its verdict; a stopped round's later records are refused
-- [ ] pytest: a round keeps the settings it started with when they change
-- [ ] pytest: a round that proposes nothing finishes with no version tried
+- [x] pytest: the rule on measures worked out by hand: a version kept, one rolled back for missing an objective, one for a measure worse than its tolerance, one for no measure better than its noise, and one with no grade. Cost and time are compared as fractions of the old value, accuracy and the grade as differences
+- [x] pytest: a version's scores average only the whole-set evaluations its rounds ran, not tiny ones or Scoreboard ones
+- [x] pytest: the improver's view has the wrong claims and the five right ones explained least well, with the handlers' reasons, and nothing from the held-out set but its scores
+- [x] pytest on a stub model: a proposal changes nothing until it's approved; a rejection's reason reaches the improver; a proposal outside the models allowed goes back to the improver without reaching a handler
+- [x] pytest: an approval while a dispatch runs is refused, saying what is running, and nothing is recorded
+- [x] pytest: an evaluation is refused when its estimate is more than what's left; one cut short by the limit shows as stopped, and its version is rolled back
+- [x] pytest: a round stopped before its verdict leaves the current version as it was, and one stopped after it keeps its verdict; a stopped round's later records are refused
+- [x] pytest: a round keeps the settings it started with when they change
+- [x] pytest: a round that proposes nothing finishes with no version tried
 
 ## Phase 5: The Improvement page
 

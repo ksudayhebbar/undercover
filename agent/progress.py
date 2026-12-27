@@ -95,6 +95,11 @@ def set_up() -> None:
         PostgresSaver(connection).setup()
 
 
+def improver_saver() -> BaseCheckpointSaver[str]:
+    """Return a checkpointer for the improver, which gives each round a thread."""
+    return PostgresSaver(pool())
+
+
 @contextmanager
 def saved(claim_id: str) -> Generator[BaseCheckpointSaver[str] | None]:
     """Yield a checkpointer to work on a claim, or None when it is already being

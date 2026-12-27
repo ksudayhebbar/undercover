@@ -28,7 +28,9 @@ from pydantic import BaseModel, Field
 from agent.main import (
     RETRY_DELAY,
     BackendError,
+    RoundStopped,
     call,
+    check_round,
     refusal,
     request,
     steps,
@@ -172,12 +174,14 @@ class TooManyModelCalls(Exception):
 
 @dataclass(frozen=True)
 class Job:
-    """A claim to work: its thread, any sign-off, and the run it is part of."""
+    """A claim to work: its thread, any sign-off, and the run and round it is part
+    of."""
 
     claim_id: str
     thread_id: str
     signed_off_by: str | None
     run_id: int | None
+    round_id: int | None = None
 
 
 class Recorder:
@@ -204,8 +208,13 @@ class Recorder:
         self.last = now
 
 
-# The limit fails the claim, and the dispatcher waits out the other two
-SETTLED_ELSEWHERE = (TooManyModelCalls, ModelRateLimitError, ModelTimeoutError)
+# The first two fail the claim, and the dispatcher waits out the others
+SETTLED_ELSEWHERE = (
+    TooManyModelCalls,
+    RoundStopped,
+    ModelRateLimitError,
+    ModelTimeoutError,
+)
 
 
 def tool_error(error: BackendError | ToolInvocationError) -> str:
@@ -248,6 +257,7 @@ def build_graph(
 
     def agent(state: ClaimState) -> dict[str, Any]:
         """Call the model with the conversation so far."""
+        check_round(job.round_id)
         if state["model_calls"] >= MODEL_CALL_LIMIT:
             raise TooManyModelCalls(f"{MODEL_CALL_LIMIT} model calls and no decision")
         reply = model_with_tools.invoke(state["messages"])
@@ -321,7 +331,8 @@ def work(
     sign-off, carrying on from its last saved step if it has one. Return the agent's
     last words."""
     graph = build_graph(job, llm, checkpointer)
-    tags = [f"run-{job.run_id}"] if job.run_id else []
+    parts = {"run": job.run_id, "round": job.round_id}
+    tags = [f"{name}-{id_}" for name, id_ in parts.items() if id_]
     with tracing(job.thread_id) as callbacks:
         config: RunnableConfig = {
             "configurable": {"thread_id": job.thread_id},

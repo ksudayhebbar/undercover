@@ -4,7 +4,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import Connection, func, insert, select, update
+from sqlalchemy import Connection, func, insert, select
 
 from backend import agent_service, configuration, db
 from backend.auth import Handler
@@ -155,12 +155,3 @@ def list_run_claims(run_id: int, conn: Db) -> list[str]:
     find_run(conn, run_id)
     query = select(db.run_claims.c.claim_id).where(db.run_claims.c.run_id == run_id)
     return list(conn.scalars(query.order_by(db.run_claims.c.position)))
-
-
-@router.post("/api/runs/stop", operation_id="stop_runs")
-def stop_runs(conn: Db) -> dict[str, str]:
-    """Mark any run still running as stopped."""
-    conn.execute(
-        update(db.runs).where(db.runs.c.status == "running").values(status="stopped")
-    )
-    return {"status": "stopped"}

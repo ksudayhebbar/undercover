@@ -14,6 +14,9 @@ from pydantic import SecretStr
 BACKEND_URL = "http://localhost:8000"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MODEL_TIMEOUT = 120
+IMPROVER_MODEL = "openai/gpt-6-luna"
+IMPROVER_EFFORT = "medium"
+IMPROVER_TIMEOUT = 300
 # Long enough to wait for a database connection when many claims are worked at once
 BACKEND_TIMEOUT = 300
 RETRY_DELAY = 2.0
@@ -21,6 +24,25 @@ RETRY_DELAY = 2.0
 
 class BackendError(Exception):
     """The backend refused a call."""
+
+    def __init__(self, message: str, detail: str = "", status: int = 409) -> None:
+        super().__init__(message)
+        self.detail = detail or message
+        self.status = status
+
+
+class RoundStopped(Exception):
+    """A handler stopped the round this work was for."""
+
+
+# The rounds this service was told to stop
+stopped_rounds: set[int] = set()
+
+
+def check_round(round_id: int | None) -> None:
+    """Raise when the round some work is for has been stopped."""
+    if round_id in stopped_rounds:
+        raise RoundStopped(f"Round {round_id} was stopped")
 
 
 @lru_cache
@@ -38,7 +60,9 @@ def call(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
     """Call the backend and return its JSON, raising on an error."""
     response = request(method, path, body)
     if response.is_error:
-        raise BackendError(f"{method} {path}: {refusal(response)}")
+        message = f"{method} {path}: {refusal(response)}"
+        detail = str(response.json()["detail"])
+        raise BackendError(message, detail, response.status_code)
     return response.json()
 
 
@@ -62,20 +86,33 @@ def configuration(claim_id: str) -> Configuration:
     return Configuration(**call("GET", f"/api/claims/{claim_id}/configuration"))
 
 
-def model(name: str, effort: str) -> ChatOpenAI:
+def model(name: str, effort: str, **settings: Any) -> ChatOpenAI:
     """Return a model at a reasoning effort, where default leaves it to the model."""
     return ChatOpenAI(
         model=name,
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
         reasoning_effort=None if effort == "default" else effort,
-        timeout=MODEL_TIMEOUT,
+        **{"timeout": MODEL_TIMEOUT, **settings},
     )
 
 
 def claim_model(version: Configuration) -> ChatOpenAI:
     """Return the model a version of the claim agent uses."""
     return model(version.model, version.effort)
+
+
+def improver_model() -> ChatOpenAI:
+    """Return the model the improver uses. It makes one tool call at a time, so a reply
+    never holds two proposals."""
+    name = os.getenv("MODEL_NAME")
+    settings = {"parallel_tool_calls": False}
+    return model(
+        name or IMPROVER_MODEL,
+        "default" if name else IMPROVER_EFFORT,
+        timeout=IMPROVER_TIMEOUT,
+        model_kwargs=settings,
+    )
 
 
 def steps(message: BaseMessage) -> list[dict[str, str]]:

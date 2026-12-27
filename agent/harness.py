@@ -47,7 +47,11 @@ def work_claim(claim_id: str, run_id: int | None, make_model: ModelFactory) -> s
                     checkpointer.delete_thread(thread["thread_id"])
                 return outcome(claim_id)
             job = claim.Job(
-                claim_id, thread["thread_id"], thread["signed_off_by"], run_id
+                claim_id,
+                thread["thread_id"],
+                thread["signed_off_by"],
+                run_id,
+                thread["round_id"],
             )
             problem = attempt(job, make_model, checkpointer)
 

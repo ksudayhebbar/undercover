@@ -165,6 +165,52 @@ configurations = Table(
     Column("approved_by", Text),
     created("created_at"),
 )
+recipes = Table(
+    "recipes",
+    metadata,
+    Column("version", Integer, primary_key=True),
+    Column("recipe", Text, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("round_id", Integer),
+    Column("approved_by", Text),
+    created("created_at"),
+)
+rounds = Table(
+    "rounds",
+    metadata,
+    Column("round_id", Integer, primary_key=True),
+    Column("thread_id", Text, nullable=False),
+    Column("stage", Text, nullable=False),
+    # The settings as they stood when the round started
+    Column("settings", JSON, nullable=False),
+    Column("recipe_version", Integer, nullable=False),
+    Column("base_version", Integer, nullable=False),
+    Column("version", Integer),
+    Column("proposal", JSON),
+    Column("verdict", Text),
+    Column("why", Text),
+    # The held-out scores of the version before and of the one tried
+    Column("before", JSON),
+    Column("after", JSON),
+    Column("improver_cost", Float, nullable=False, default=0.0),
+    Column("note", Text),
+    Column("started_by", Text, nullable=False),
+    created("started_at"),
+    Column("finished_at", UtcTime),
+)
+round_decisions = Table(
+    "round_decisions",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("round_id", Integer, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("decision", Text, nullable=False),
+    # The improver's reason for the proposal, and the handler's for the answer
+    Column("proposed", Text, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("decided_by", Text, nullable=False),
+    created("decided_at"),
+)
 settings = Table(
     "settings",
     metadata,
@@ -319,7 +365,7 @@ def seed(conn: Connection) -> None:
 
 
 def seed_improvement(conn: Connection) -> None:
-    """Load the settings, and version 1 of the claim agent's configuration."""
+    """Load the settings, and version 1 of the configuration and of the recipe."""
     limit = load("company.json")["payout_approval_limit"]
     found = {"approval_limit": limit, **load("improvement.json")}
     conn.execute(
@@ -334,6 +380,13 @@ def seed_improvement(conn: Connection) -> None:
             effort="low",
             reason="The claim agent as our team wrote it.",
             verdict="kept",
+        )
+    )
+    conn.execute(
+        insert(recipes).values(
+            version=1,
+            recipe=(INSTRUCTIONS / "recipe.md").read_text(encoding="utf-8"),
+            reason="Our team's first recipe.",
         )
     )
 

@@ -106,7 +106,7 @@ def test_the_sign_off_stands_when_the_agent_is_away(client, monkeypatch, caplog)
     monkeypatch.setattr(agent_service.httpx, "post", post)
     decide(client, "CLM-1003", 3750)
     assert sign_off(client).status_code == 200
-    assert "did not pick up CLM-1003" in caplog.text
+    assert "did not hear /claims/CLM-1003/resume" in caplog.text
     assert status(client, "CLM-1003") == "in_progress"
 
 

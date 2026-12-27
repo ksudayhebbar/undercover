@@ -264,6 +264,7 @@ def work_out_payout(claim_id: str, loss: payout.Loss, conn: Db) -> payout.Payout
 def start_claim(claim_id: str, conn: Db) -> dict[str, str]:
     """Mark a waiting claim as in progress, on a new thread for the agent."""
     claim_in(conn, claim_id, "waiting")
+    improvement.check_run_goes_on(conn, claim_id)
     thread_id = f"{claim_id}-{uuid4().hex[:8]}"
     update_claim(conn, claim_id, status="in_progress", thread_id=thread_id)
     return {"status": "in_progress", "thread_id": thread_id}
@@ -347,15 +348,17 @@ def sign_off(
 
 @app.get("/api/claims/{claim_id}/thread", operation_id="get_thread")
 def get_thread(claim_id: str, conn: Db) -> dict[str, Any]:
-    """Get where a claim stands, with its thread, any sign-off and any evaluation."""
+    """Get where a claim stands, with its thread, any sign-off, evaluation and round."""
     query = (
         select(
             db.claims.c.claim_id,
             db.claims.c.status,
             db.claims.c.thread_id,
             db.claims.c.run_id,
+            db.runs.c.round_id,
             db.sign_offs.c.signed_off_by,
         )
+        .outerjoin(db.runs, db.runs.c.run_id == db.claims.c.run_id)
         .outerjoin(db.sign_offs, db.sign_offs.c.claim_id == db.claims.c.claim_id)
         .where(db.claims.c.claim_id == claim_id)
     )

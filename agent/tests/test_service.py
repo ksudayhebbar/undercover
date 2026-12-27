@@ -77,9 +77,11 @@ def test_a_dispatch_works_every_claim(api, agent):
 
 
 def test_a_second_start_is_refused_while_a_run_is_going(api, agent):
-    with service.RUN:
-        refused = agent.post("/dispatches", json={"agents": 3})
+    service.RUN.take("An evaluation is running")
+    refused = agent.post("/dispatches", json={"agents": 3})
+    service.RUN.release()
     assert refused.status_code == 409
+    assert refused.json()["detail"].startswith("An evaluation is running")
     assert api.get("/api/dispatches/current").json() is None
     assert agent.post("/dispatches", json={"agents": 3}).status_code == 202
 
@@ -96,7 +98,7 @@ def test_a_run_that_breaks_is_marked_stopped(api, agent, monkeypatch):
     monkeypatch.setattr(service, "work_run", broken)
     agent.post("/dispatches", json={"agents": 3})
     assert api.get("/api/dispatches/current").json()["status"] == "stopped"
-    assert not service.RUN.locked()
+    assert not service.RUN.lock.locked()
 
 
 def test_a_run_left_running_is_stopped_when_the_service_starts(api, monkeypatch):

@@ -17,16 +17,21 @@ def post(path: str, body: dict[str, Any]) -> httpx.Response:
     return httpx.post(f"{url}{path}", json=body, timeout=10)
 
 
+def notify(path: str) -> None:
+    """Tell the agent's service. What we recorded stands if it doesn't hear."""
+    try:
+        post(path, {}).raise_for_status()
+    except httpx.HTTPError as error:
+        logger.warning("The agent did not hear %s: %s", path, error)
+
+
 def resume(claim_id: str) -> None:
     """Ask the agent to pick a claim up. If it can't, the next dispatch does."""
-    try:
-        post(f"/claims/{claim_id}/resume", {}).raise_for_status()
-    except httpx.HTTPError as error:
-        logger.warning("The agent did not pick up %s: %s", claim_id, error)
+    notify(f"/claims/{claim_id}/resume")
 
 
 def start(path: str, body: dict[str, Any]) -> dict[str, str]:
-    """Ask the agent to start a run, or raise its refusal."""
+    """Ask the agent to start some work, or raise its refusal."""
     try:
         response = post(path, body)
     except httpx.TransportError as error:

@@ -84,11 +84,9 @@ def build_dispatcher(
     return builder.compile()
 
 
-def work_run(run_id: int, agents: int, make_model: harness.ModelFactory) -> list[str]:
-    """Work a run's claims with up to N claim agents at once, and finish the run."""
+def work_run(run_id: int, agents: int, make_model: harness.ModelFactory) -> str:
+    """Work a run's claims with up to N claim agents at once, then finish the run and
+    return how it ended."""
     dispatcher = build_dispatcher(make_model)
-    result = dispatcher.invoke(
-        {"run_id": run_id, "results": []}, {"max_concurrency": agents}
-    )
-    call("POST", f"/api/runs/{run_id}/finish")
-    return result["results"]
+    dispatcher.invoke({"run_id": run_id, "results": []}, {"max_concurrency": agents})
+    return call("POST", f"/api/runs/{run_id}/finish")["status"]
