@@ -75,11 +75,11 @@ These are the steps in "Setting up for the product" at the end of `labs/week2day
 - `finish_run` grades an evaluation's claims in parallel into the `grades` table, with the judge's cost. With `MODEL_NAME` set, the judge isn't called
 - The Scoreboard adds the average grade, and each evaluation's page shows each claim's grade with yes or no for the same grounds and the same section. The judge's cost shows apart from the claim agent's
 - A judge stand-in for the end-to-end tests
-- [ ] pytest on a stub judge: the letter is the most likely level, not the score rounded
-- [ ] pytest: an undecided claim gets an F without a call, an ungraded claim stays out of the average, and an evaluation with none graded has no grade
-- [ ] pytest: a judge that hangs leaves a claim ungraded, and finishing 25 claims takes under 20 seconds
-- [ ] pytest: the held-out set's reasons appear in no response the agent's routes give
-- [ ] vitest for the grade column and the two checks; Playwright: a finished evaluation shows its grades from the judge's stand-in
+- [x] pytest on a stub judge: the letter is the most likely level, not the score rounded
+- [x] pytest: an undecided claim gets an F without a call, an ungraded claim stays out of the average, and an evaluation with none graded has no grade
+- [x] pytest: a judge that hangs leaves a claim ungraded, and finishing 25 claims takes under 20 seconds
+- [x] pytest: the held-out set's reasons appear in no response the agent's routes give
+- [x] vitest for the grade column and the two checks; Playwright: a finished evaluation shows its grades from the judge's stand-in
 
 ## Phase 4: The improver
 

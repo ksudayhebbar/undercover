@@ -1,16 +1,18 @@
 """Evaluations: runs over copies of the labelled claims, scored for the scoreboard.
 Only this module reads the handlers' decisions."""
 
+import os
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, Connection, insert, select
+from sqlalchemy import ColumnElement, Connection, insert, select, update
 
-from backend import agent_service, configuration, db, scoring
+from backend import agent_service, configuration, db, judge, scoring
 from backend.auth import Handler
 from backend.db import Db
-from backend.runs import Agents, add_run, claims_of, totals
+from backend.runs import Agents, add_run, claims_of, find_run, totals
 
 router = APIRouter()
 
@@ -46,6 +48,7 @@ def evaluations(conn: Connection, *where: ColumnElement[bool]) -> list[dict[str,
         row["claim_id"]: dict(row)
         for row in conn.execute(select(db.handler_decisions)).mappings()
     }
+    grades = grades_of(conn, [run["run_id"] for run in runs])
     results = []
     for run in runs:
         claims = [
@@ -53,14 +56,62 @@ def evaluations(conn: Connection, *where: ColumnElement[bool]) -> list[dict[str,
                 **claim,
                 "handler_decision": handlers[claim["copy_of"]]["decision"],
                 "handler_payout": handlers[claim["copy_of"]]["payout"],
+                "grade": grades.get(claim["claim_id"]),
                 **scoring.score(claim, handlers[claim["copy_of"]]),
             }
             for claim in found[run["run_id"]]
         ]
         finished = run["status"] == "finished"
         scores = scoring.measures(claims) if finished else None
-        results.append({**totals(run, claims), "claims": claims, "measures": scores})
+        judge_cost = sum(c["grade"]["cost"] for c in claims if c["grade"])
+        results.append(
+            {
+                **totals(run, claims),
+                "judge_cost": judge_cost,
+                "claims": claims,
+                "measures": scores,
+            }
+        )
     return results
+
+
+def grades_of(conn: Connection, run_ids: list[int]) -> dict[str, dict[str, Any]]:
+    """Return the judge's grade for each claim it graded in some runs."""
+    query = (
+        select(db.grades)
+        .join(db.claims, db.claims.c.claim_id == db.grades.c.claim_id)
+        .where(db.claims.c.run_id.in_(run_ids))
+    )
+    return {row["claim_id"]: dict(row) for row in conn.execute(query).mappings()}
+
+
+def grade_run(run_id: int) -> None:
+    """Have the judge grade an evaluation's claims, all at once, with no database
+    connection held while it answers."""
+    with db.engine().connect() as conn:
+        claims = claims_of(conn, [run_id])[run_id]
+        handlers = {
+            f"handler_{key}": db.handler_decisions.c[key]
+            for key in ("decision", "reason", "reference")
+        }
+        columns = [column.label(name) for name, column in handlers.items()]
+        made = {
+            row["claim_id"]: dict(row)
+            for row in conn.execute(
+                select(db.handler_decisions.c.claim_id, *columns)
+            ).mappings()
+        }
+    asked = [{**made[claim["copy_of"]], **claim} for claim in claims]
+    with ThreadPoolExecutor(db.MAX_AGENTS) as pool:
+        graded = list(pool.map(judge.grade, asked))
+    rows = [
+        {"claim_id": claim["claim_id"], **grade}
+        for claim, grade in zip(claims, graded, strict=True)
+        if grade
+    ]
+    if rows:
+        with db.engine().begin() as conn:
+            conn.execute(insert(db.grades), rows)
 
 
 def version_scores(conn: Connection) -> dict[int, dict[str, dict[str, Any]]]:
@@ -135,3 +186,20 @@ def get_evaluation(run_id: int, conn: Db) -> dict[str, Any]:
     if not found:
         raise HTTPException(404, f"No evaluation {run_id}")
     return found[0]
+
+
+@router.post("/api/runs/{run_id}/finish", operation_id="finish_run")
+def finish_run(run_id: int) -> dict[str, str]:
+    """Mark a run as finished, once the judge has graded an evaluation's claims."""
+    with db.engine().connect() as conn:
+        run = find_run(conn, run_id)
+    if run["status"] != "running":
+        return {"status": run["status"]}
+    if run["kind"] == "evaluation" and not os.getenv("MODEL_NAME"):
+        grade_run(run_id)
+    # A run stopped while the judge was at work stays stopped
+    going = (db.runs.c.run_id == run_id) & (db.runs.c.status == "running")
+    ended = update(db.runs).where(going)
+    with db.engine().begin() as conn:
+        conn.execute(ended.values(status="finished", finished_at=db.now()))
+        return {"status": find_run(conn, run_id)["status"]}

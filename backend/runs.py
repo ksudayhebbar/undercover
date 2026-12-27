@@ -67,6 +67,7 @@ def claims_of(conn: Connection, run_ids: list[int]) -> dict[int, list[dict[str, 
             db.decisions.c.decision,
             db.decisions.c.payout,
             db.decisions.c.reason,
+            db.decisions.c.policy_section,
             func.coalesce(work.c.cost, 0.0).label("cost"),
             func.coalesce(work.c.seconds, 0.0).label("seconds"),
             work.c.started_at,
@@ -154,18 +155,6 @@ def list_run_claims(run_id: int, conn: Db) -> list[str]:
     find_run(conn, run_id)
     query = select(db.run_claims.c.claim_id).where(db.run_claims.c.run_id == run_id)
     return list(conn.scalars(query.order_by(db.run_claims.c.position)))
-
-
-@router.post("/api/runs/{run_id}/finish", operation_id="finish_run")
-def finish_run(run_id: int, conn: Db) -> dict[str, str]:
-    """Mark a run as finished."""
-    find_run(conn, run_id)
-    conn.execute(
-        update(db.runs)
-        .where(db.runs.c.run_id == run_id)
-        .values(status="finished", finished_at=db.now())
-    )
-    return {"status": "finished"}
 
 
 @router.post("/api/runs/stop", operation_id="stop_runs")

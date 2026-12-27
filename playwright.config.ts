@@ -3,6 +3,7 @@ import { defineConfig } from "@playwright/test";
 const BACKEND_URL = "http://127.0.0.1:8100";
 const AGENT_URL = "http://127.0.0.1:8003";
 const AUTH_URL = "http://127.0.0.1:8004";
+const JUDGE_URL = "http://127.0.0.1:8005";
 
 export default defineConfig({
   testDir: "e2e",
@@ -21,6 +22,11 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: "node e2e/judge.ts",
+      url: JUDGE_URL,
+      reuseExistingServer: false,
+    },
+    {
       command: "uv run -m uvicorn backend.main:app --port 8100",
       url: `${BACKEND_URL}/api/health`,
       env: {
@@ -29,6 +35,8 @@ export default defineConfig({
         UNDERCOVER_RESET: "1",
         UNDERCOVER_AGENT: AGENT_URL,
         VITE_SUPABASE_URL: AUTH_URL,
+        OPENROUTER_API_KEY: "stand-in",
+        OPENROUTER_URL: JUDGE_URL,
       },
       reuseExistingServer: false,
     },

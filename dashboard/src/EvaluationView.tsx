@@ -12,6 +12,29 @@ import { RunFacts } from "./RunPanel";
 import { RunBadge, StatusBadge } from "./StatusBadge";
 import { usePolling } from "./usePolling";
 
+function yesOrNo(chance: number): string {
+  return chance >= 0.5 ? "Yes" : "No";
+}
+
+function GradeCell({ claim }: Readonly<{ claim: ScoredClaim }>) {
+  const { grade } = claim;
+  if (!grade) return <span className="muted">Not graded</span>;
+  return (
+    <>
+      <strong>{grade.letter}</strong>{" "}
+      <span className="mono">{grade.score.toFixed(2)}</span>
+      <br />
+      <span className="muted nowrap">
+        Same grounds: {yesOrNo(grade.same_grounds)}
+      </span>
+      <br />
+      <span className="muted nowrap">
+        Same section: {yesOrNo(grade.same_section)}
+      </span>
+    </>
+  );
+}
+
 function Row({
   claim,
   finished,
@@ -47,6 +70,9 @@ function Row({
           ))}
       </td>
       <td className="number">{scored && money(claim.mistake_cost)}</td>
+      <td>
+        {(claim.grade !== null || finished) && <GradeCell claim={claim} />}
+      </td>
       <td>{claim.reason}</td>
       <td className="number">{modelCost(claim.cost)}</td>
       <td className="number">{duration(claim.seconds)}</td>
@@ -88,6 +114,11 @@ export function EvaluationView({ runId }: Readonly<{ runId: string }>) {
       </PageHeader>
       <section className="panel">
         <RunFacts run={data} />
+        <p className="muted">
+          Judge cost <span className="mono">{modelCost(data.judge_cost)}</span>,
+          apart from the claim agent's. The judge compares each explanation with
+          our handler's, from F to A.
+        </p>
         <div className="scroll">
           <table>
             <thead>
@@ -97,6 +128,7 @@ export function EvaluationView({ runId }: Readonly<{ runId: string }>) {
                 <th>Agent</th>
                 <th>Result</th>
                 <th className="number">Cost of mistake</th>
+                <th>Grade</th>
                 <th>The agent's reason</th>
                 <th className="number">Model cost</th>
                 <th className="number">Time</th>

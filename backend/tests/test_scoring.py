@@ -5,6 +5,7 @@ from backend import scoring
 
 def claim(decision, payout, expected, expected_payout):
     answer = {"decision": decision, "payout": payout, "cost": 0.02, "seconds": 30.0}
+    answer["grade"] = None
     handler = {"decision": expected, "payout": expected_payout}
     return {**answer, **scoring.score(answer, handler)}
 
@@ -38,10 +39,12 @@ def test_the_measures_match_ones_worked_out_by_hand():
         claim("approve", 700.0, "decline", 0.0),
         claim(None, None, "decline", 0.0),
     ]
-    claims[0] |= {"cost": 0.07, "seconds": 80.0}
+    claims[0] |= {"cost": 0.07, "seconds": 80.0, "grade": {"score": 3.0}}
+    claims[1] |= {"grade": {"score": 0.5}}
     assert scoring.measures(claims) == {
         "decision_accuracy": pytest.approx(0.4),
         "accuracy": pytest.approx(0.2),
+        "grade": pytest.approx(1.75),
         "cost_of_mistakes": 50 + 1500 + 700 + 50,
         "straight_through": pytest.approx(0.8),
         "cost_per_claim": pytest.approx(0.03),

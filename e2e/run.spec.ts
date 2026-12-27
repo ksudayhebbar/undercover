@@ -90,6 +90,9 @@ test("an evaluation started on the dashboard is scored", async ({
   await expect(row).toContainText("Approve $420.00");
   await expect(row).toContainText("Decline $0.00");
   await expect(row).toContainText("Wrong decision");
+  await expect(row).toContainText("B 1.90");
+  await expect(row).toContainText("Same grounds: Yes");
+  await expect(row).toContainText("Same section: No");
   await expect(row).toContainText("$1,500.00");
   await page.getByRole("link", { name: claimId }).click();
   await expect(

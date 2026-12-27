@@ -128,6 +128,10 @@ export function percent(share: number): string {
   return `${String(Math.round(share * 100))}%`;
 }
 
+export function grade(score: number | null): string {
+  return score === null ? "Not graded" : score.toFixed(2);
+}
+
 export function duration(seconds: number | null): string {
   if (seconds === null) return "Not finished";
   const whole = Math.round(seconds);
@@ -181,6 +185,8 @@ export interface Dispatch extends Run {
 export interface Measures {
   decision_accuracy: number;
   accuracy: number;
+  /** From 0 for F to 3 for A, or null when the judge graded nothing */
+  grade: number | null;
   cost_of_mistakes: number;
   straight_through: number;
   cost_per_claim: number;
@@ -191,9 +197,19 @@ export interface Evaluation extends Run {
   claim_set: "evaluation" | "held_out";
   tiny: boolean;
   measures: Measures | null;
+  judge_cost: number;
+}
+
+export interface Grade {
+  score: number;
+  letter: "F" | "C" | "B" | "A";
+  /** How likely it is, from 0 to 1 */
+  same_grounds: number;
+  same_section: number;
 }
 
 export interface ScoredClaim extends RunClaim {
+  grade: Grade | null;
   handler_decision: DecisionKind;
   handler_payout: number;
   decision_right: boolean;

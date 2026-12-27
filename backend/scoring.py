@@ -35,15 +35,18 @@ def score(claim: Answer, expected: Answer) -> dict[str, Any]:
     }
 
 
-def measures(claims: list[dict[str, Any]]) -> dict[str, float]:
-    """Return the measures for a whole evaluation, from its scored claims."""
+def measures(claims: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the measures for a whole evaluation, from its scored claims. The grade is
+    the average of the claims the judge graded, or None if there are none."""
 
     def mean(name: str) -> float:
         return sum(claim[name] for claim in claims) / len(claims)
 
+    graded = [claim["grade"]["score"] for claim in claims if claim["grade"]]
     return {
         "decision_accuracy": mean("decision_right"),
         "accuracy": mean("right"),
+        "grade": average_of(graded),
         "cost_of_mistakes": sum(claim["mistake_cost"] for claim in claims),
         "straight_through": 1 - mean("referred"),
         "cost_per_claim": mean("cost"),
@@ -51,9 +54,15 @@ def measures(claims: list[dict[str, Any]]) -> dict[str, float]:
     }
 
 
+def average_of(values: list[Any]) -> float | None:
+    """Average the values there are, or return None when there are none."""
+    found = [value for value in values if value is not None]
+    return sum(found) / len(found) if found else None
+
+
 def average(runs: list[dict[str, Any]]) -> dict[str, Any]:
     """Average the measures of several evaluations, with how many there were."""
     return {
         "runs": len(runs),
-        **{name: sum(run[name] for run in runs) / len(runs) for name in runs[0]},
+        **{name: average_of([run[name] for run in runs]) for name in runs[0]},
     }

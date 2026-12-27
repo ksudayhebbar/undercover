@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   duration,
+  grade,
   label,
   modelCost,
   money,
@@ -48,13 +49,14 @@ function Row({ evaluation }: Readonly<{ evaluation: Evaluation }>) {
         <>
           <td className="number">{percent(measures.decision_accuracy)}</td>
           <td className="number">{percent(measures.accuracy)}</td>
+          <td className="number">{grade(measures.grade)}</td>
           <td className="number">{money(measures.cost_of_mistakes)}</td>
           <td className="number">{percent(measures.straight_through)}</td>
           <td className="number">{modelCost(measures.cost_per_claim)}</td>
           <td className="number">{duration(measures.seconds_per_claim)}</td>
         </>
       ) : (
-        <td colSpan={6} className="muted">
+        <td colSpan={7} className="muted">
           Scored when it finishes
         </td>
       )}
@@ -130,6 +132,7 @@ export function Scoreboard() {
                   <th>Status</th>
                   <th className="number">Decision accuracy</th>
                   <th className="number">Accuracy</th>
+                  <th className="number">Grade, 0 to 3</th>
                   <th className="number">Cost of mistakes</th>
                   <th className="number">Straight-through</th>
                   <th className="number">Cost per claim</th>

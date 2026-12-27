@@ -29,7 +29,15 @@ it("lists each evaluation with every measure", async () => {
   expect(await screen.findByText("Held-out set, tiny claims")).toBeDefined();
   expect(screen.getByText("Stopped")).toBeDefined();
   expect(screen.getByText(/Default effort, 25 at once/)).toBeDefined();
-  for (const value of ["92%", "88%", "$1,550.00", "84%", "$0.0105", "33s"]) {
+  for (const value of [
+    "92%",
+    "88%",
+    "1.85",
+    "$1,550.00",
+    "84%",
+    "$0.0105",
+    "33s",
+  ]) {
     expect(screen.getByText(value)).toBeDefined();
   }
   expect(screen.getByText("1m 1s")).toBeDefined();
@@ -85,6 +93,10 @@ it("shows the agent beside the handler, with the misses marked", async () => {
   expect(screen.getByText("Right")).toBeDefined();
   expect(screen.getAllByText("Wrong decision")).toHaveLength(2);
   expect(screen.getByText("Wrong amount")).toBeDefined();
+  expect(screen.getAllByText("Same grounds: Yes")).toHaveLength(2);
+  expect(screen.getAllByText("Same section: No")).toHaveLength(2);
+  expect(screen.getAllByText("Not graded")).toHaveLength(2);
+  expect(screen.getByText("$0.0008")).toBeDefined();
   expect(screen.getByText("Left for a handler")).toBeDefined();
 });
 

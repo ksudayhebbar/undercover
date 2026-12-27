@@ -1,4 +1,11 @@
-import { duration, modelCost, percent, time, type Measures } from "./api";
+import {
+  duration,
+  grade,
+  modelCost,
+  percent,
+  time,
+  type Measures,
+} from "./api";
 import { Diff, type DiffLine } from "./Diff";
 import { PageHeader } from "./PageHeader";
 import { useHandlerName } from "./session";
@@ -43,13 +50,14 @@ export function ScoreCells({
 }: Readonly<{ scores: Measures | undefined }>) {
   if (!scores)
     return (
-      <td colSpan={3} className="muted">
+      <td colSpan={4} className="muted">
         Not tested in a round yet
       </td>
     );
   return (
     <>
       <td className="number">{percent(scores.accuracy)}</td>
+      <td className="number">{grade(scores.grade)}</td>
       <td className="number">{modelCost(scores.cost_per_claim)}</td>
       <td className="number">{duration(scores.seconds_per_claim)}</td>
     </>
@@ -193,6 +201,7 @@ export function Configuration({
                   <th>Status</th>
                   <th>Model</th>
                   <th className="number">Accuracy</th>
+                  <th className="number">Grade, 0 to 3</th>
                   <th className="number">Cost per claim</th>
                   <th className="number">Time per claim</th>
                 </tr>

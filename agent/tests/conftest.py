@@ -15,6 +15,7 @@ from agent.harness import work_claim
 from backend import agent_service
 from backend.main import app
 from backend.tests.sign_in import signed_in, trust
+from backend.tests.stub_judge import stub_judge
 
 
 @pytest.fixture
@@ -36,6 +37,8 @@ def api(tmp_path, monkeypatch, saver) -> Iterator[TestClient]:
     monkeypatch.setattr(agent_service, "resume", lambda _: None)
     monkeypatch.setattr(dispatcher, "RETRY_WAIT", 0)
     trust(monkeypatch)
+    stub_judge(monkeypatch)
+    monkeypatch.delenv("MODEL_NAME", raising=False)
     with TestClient(app, headers=signed_in()) as client:
         monkeypatch.setattr(main, "backend", lambda: client)
         yield client

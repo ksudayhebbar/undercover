@@ -137,6 +137,19 @@ handler_decisions = Table(
     Column("decision", Text, nullable=False),
     money("payout"),
     Column("tiny", Boolean, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("reference", Text, nullable=False),
+)
+# A claim the judge could not grade has no row
+grades = Table(
+    "grades",
+    metadata,
+    Column("claim_id", Text, primary_key=True),
+    Column("score", Float, nullable=False),
+    Column("letter", Text, nullable=False),
+    Column("same_grounds", Float, nullable=False),
+    Column("same_section", Float, nullable=False),
+    Column("cost", Float, nullable=False),
 )
 configurations = Table(
     "configurations",
@@ -335,7 +348,7 @@ def seed_answer_key(conn: Connection) -> None:
         insert(held_out_claims),
         [{"claim_id": claim["claim_id"], "data": claim} for claim in held_out],
     )
-    keys = ("claim_id", "decision", "payout", "tiny")
+    keys = ("claim_id", "decision", "payout", "tiny", "reason", "reference")
     conn.execute(
         insert(handler_decisions),
         [
