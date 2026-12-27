@@ -11,7 +11,7 @@ import { PageHeader } from "./PageHeader";
 import { useHandlerName } from "./session";
 import { usePolling } from "./usePolling";
 
-interface Setup {
+export interface Setup {
   version: number;
   model: string;
   effort: string;

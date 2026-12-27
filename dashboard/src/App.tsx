@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ClaimView } from "./ClaimView";
 import { Configuration } from "./Configuration";
 import { EvaluationView } from "./EvaluationView";
+import { Improvement } from "./Improvement";
 import { Queue } from "./Queue";
 import { Scoreboard } from "./Scoreboard";
 import {
@@ -36,6 +37,7 @@ const PAGES = [
   { hash: "#/", label: "Queue" },
   { hash: "#/scoreboard", label: "Scoreboard" },
   { hash: "#/configuration", label: "Configuration" },
+  { hash: "#/improvement", label: "Improvement" },
   { hash: "#/settings", label: "Settings" },
 ];
 
@@ -65,6 +67,7 @@ function Page({ hash }: Readonly<{ hash: string }>) {
   if (hash === "#/scoreboard") return <Scoreboard />;
   const version = /^#\/configuration(?:\/(\d+))?$/.exec(hash);
   if (version) return <Configuration selected={version[1]} />;
+  if (hash === "#/improvement") return <Improvement />;
   if (hash === "#/settings") return <Settings />;
   return <Queue />;
 }

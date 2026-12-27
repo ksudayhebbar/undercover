@@ -517,6 +517,111 @@ dd {
   padding-left: 1.2rem;
 }
 
+.plain {
+  list-style: none;
+  padding: 0;
+}
+
+.actions {
+  display: flex;
+  gap: 0.75rem;
+}
+
+/* A round of improvement */
+
+tbody .detail td {
+  border-top: none;
+  padding-top: 0;
+  padding-bottom: 1rem;
+}
+
+.progress {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.progress li {
+  display: grid;
+  gap: 0.15rem;
+  align-content: start;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  background: var(--page);
+}
+
+.progress .progress-done {
+  background: var(--added);
+}
+
+.progress .progress-now {
+  background: var(--marigold);
+}
+
+.progress-now,
+.progress-now .muted {
+  color: var(--midnight);
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: 1rem 2rem;
+}
+
+.chart {
+  margin: 0;
+}
+
+.chart figcaption {
+  font-weight: 600;
+}
+
+.chart svg {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+}
+
+.chart text {
+  fill: var(--muted);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+}
+
+.chart .chart-value {
+  fill: var(--ink);
+  stroke: var(--panel);
+  stroke-width: 4;
+  paint-order: stroke;
+}
+
+.chart-grid {
+  stroke: var(--line);
+}
+
+.chart-line {
+  fill: none;
+  stroke: var(--cerulean);
+  stroke-width: 2;
+}
+
+.chart-dot {
+  fill: var(--panel);
+  stroke: var(--cerulean);
+  stroke-width: 2;
+}
+
+.chart-dot.chart-kept {
+  fill: var(--cerulean);
+}
+
+.chart-target {
+  fill: transparent;
+}
+
 /* A claim */
 
 .story {

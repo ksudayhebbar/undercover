@@ -78,6 +78,14 @@ def test_each_version_shows_what_it_changed(client):
     assert {"kind": "same", "text": "# Working a claim"} in changed
 
 
+def test_a_diff_from_the_first_line_starts_without_a_gap():
+    assert diff("one\ntwo", "1\ntwo") == [
+        {"kind": "removed", "text": "one"},
+        {"kind": "added", "text": "1"},
+        {"kind": "same", "text": "two"},
+    ]
+
+
 def test_a_diff_keeps_a_few_lines_around_a_change():
     lines = [str(number) for number in range(20)]
     new = [*lines[:10], "ten", *lines[11:]]

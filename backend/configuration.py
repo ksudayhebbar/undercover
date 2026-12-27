@@ -52,6 +52,8 @@ def diff(old: str, new: str) -> list[dict[str, str]]:
     return [
         {"kind": kinds[line[0]], "text": "" if line[0] == "@" else line[1:]}
         for line in list(lines)[2:]
+        # A diff that starts at the first line has nothing left out before it
+        if not line.startswith(("@@ -1 ", "@@ -1,"))
     ]
 
 

@@ -105,8 +105,8 @@ These are the steps in "Setting up for the product" at the end of `labs/week2day
 - A proposal shows its reason, the diff of the instructions and the model and effort before and after, with Approve and Reject, and a reason for a rejection
 - The rounds so far, newest first, with the scores before and after, the verdict and why, who decided what and the cost; an SVG chart of the held-out accuracy and grade of each version tried; and the recipe's versions with their diffs
 - A handler who isn't a senior handler sees why they can't start, stop or decide, and the backend refuses it too
-- [ ] vitest for each stage, the proposal with its diff, the chart and the page for a handler who isn't a senior handler
-- [ ] Playwright: signed in as Dana Whitfield, approve a proposal that the test plays out through the API, and change a setting and switch the theme
+- [x] vitest for each stage, the proposal with its diff, the chart and the page for a handler who isn't a senior handler
+- [x] Playwright: signed in as Dana Whitfield, approve a proposal that the test plays out through the API, and change a setting and switch the theme
 
 ## Phase 6: The whole dashboard, the live runs and the docs
 
