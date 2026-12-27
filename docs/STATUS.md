@@ -1,11 +1,12 @@
 # Status
 
-The pilot is built, to `docs/PLAN.md`, the agent's harness, to `docs/PLAN_HARNESS.md`, and the durable state, to `docs/PLAN_DURABLE.md`. The swarm is built to `docs/PLAN_SWARM.md`, but its live runs with the real model are still to do: OpenRouter refused them for want of credit.
+The pilot is built, to `docs/PLAN.md`, the agent's harness, to `docs/PLAN_HARNESS.md`, and the durable state, to `docs/PLAN_DURABLE.md`. The swarm is built to `docs/PLAN_SWARM.md`, but its live runs with the real model are still to do: OpenRouter refused them for want of credit. The improver is being built to `docs/PLAN_IMPROVE.md`: phase 1, sign-in, is done.
 
 - `backend/`: FastAPI on SQLAlchemy Core: Supabase when `DATABASE_URL` is in its environment, in the schema `undercover`, and SQLite otherwise. An empty database is seeded from `data/` on startup. `data/security/` stays out.
   - `backend/main.py`: `health`, `list_claims`, `get_claim`, `get_thread`, `list_sections`, `read_section`, `get_instructions`, `work_out_payout`, `start_claim`, `release_claim`, `record_decision`, `pay_claim`, `sign_off`, `list_handlers`, `record_work` and `list_steps`. `read_section` records the read as a step on the claim. `release_claim` puts a failed claim back to waiting, or to `needs_handler` on its second failure or when it already has a decision. A claim can be decided and paid only once, and the same decision or payment again counts as done. `pay_claim` refuses a payout over the $1,000 limit with a 403 until `sign_off`, which calls the agent's service. `record_work` records steps with their tokens, cost, time and run.
   - `backend/runs.py`: `ask_for_dispatch`, `create_dispatch`, `get_current_dispatch`, `list_run_claims`, `finish_run` and `stop_runs`. The summary is built from the records.
   - `backend/evaluations.py`: `ask_for_evaluation`, `create_evaluation`, `list_evaluations` and `get_evaluation`. An evaluation works copies such as `EV3-1001`, which stay out of the queue and can't be signed off. The answer key is in the tables `held_out_claims` and `handler_decisions`, and only this module reads the decisions. `backend/scoring.py` has the measures, which a finished evaluation gets.
+  - `backend/auth.py`: checks a handler's Supabase token on every handler action (`Handler`), and that they can sign off over the limit where that is needed (`SeniorHandler`). Reads and the agent's own calls need no sign-in yet.
   - `backend/agent_service.py`: the calls to the agent's service, at `UNDERCOVER_AGENT` or `http://127.0.0.1:8002`. A sign-off stands if the service can't be reached, and a start is refused with a 503.
 - `agent/`: the UnderCover Agent.
   - `agent/dispatcher.py`: a LangGraph graph with no model that works a run's claims, up to N at once. A rate limit or a timeout is tried up to four times with a wait between, then the claim stays in progress.
@@ -15,11 +16,12 @@ The pilot is built, to `docs/PLAN.md`, the agent's harness, to `docs/PLAN_HARNES
   - `agent/progress.py`: progress saved after every step in Supabase, and the Postgres locks that keep two processes off the same claim. A process uses 4 connections at most.
 - Payout rules: `backend/payout.py`, through `work_out_payout`. The approval limit comes from `data/company.json`.
 - Tracing: `agent/tracing.py` traces each claim in Langfuse, in a session named after its thread and tagged with its run, such as `run-3`, when the `LANGFUSE_` keys are set.
-- `dashboard/`: the queue page, where a handler starts a dispatch and sees its claims, cost, time and summary above the claims queue; the scoreboard, where a handler starts an evaluation and opens one to its claims beside the handlers' decisions; a page for each claim, with the decision, the agent's steps, the sign-off form and the claim's details; and a read-only page of the agent's instructions. Pages refresh every 2 seconds, and a claim's details every second.
-- `e2e/`: Playwright tests of the queue, a dispatch, an evaluation, a decided claim, a sign-off and the instructions, against a fresh backend on port 8100, a dashboard on port 5180 and a stand-in for the agent's service on port 8003.
+- `dashboard/`: a sign-in page, which every other page needs, with the handler's name and Sign out in the header; the queue page, where a handler starts a dispatch and sees its claims, cost, time and summary above the claims queue; the scoreboard, where a handler starts an evaluation and opens one to its claims beside the handlers' decisions; a page for each claim, with the decision, the agent's steps, the sign-off and the claim's details; and a read-only page of the agent's instructions. Pages refresh every 2 seconds, and a claim's details every second.
+- `e2e/`: Playwright tests of the queue, a dispatch, an evaluation, a decided claim, a sign-off and the instructions, against a fresh backend on port 8100, a dashboard on port 5180 and stand-ins for the agent's service on port 8003 and for Supabase Auth on port 8004.
 
 ## Running it
 
+- Handlers sign in through Supabase Auth: `.env` needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, and the handlers in `data/handlers.json` need to be users there. The end of `labs/week2day5.ipynb` has the steps
 - `npm run dev` starts the backend on port 8000, the agent's service on port 8002 and the dashboard at http://localhost:5173
 - Start a dispatch on the queue page and an evaluation on the Scoreboard page
 - `uv run -m agent CLM-1001` works one claim, or carries it on, with no run. The backend must be running

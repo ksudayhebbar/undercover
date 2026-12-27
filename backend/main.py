@@ -22,6 +22,7 @@ from sqlalchemy import (
 )
 
 from backend import agent_service, db, evaluations, payout, runs
+from backend.auth import SeniorHandler
 from backend.db import Db
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
@@ -52,10 +53,6 @@ class Decision(BaseModel):
 
 class Payment(BaseModel):
     amount: float = Field(gt=0)
-
-
-class SignOff(BaseModel):
-    handler_id: str
 
 
 class Step(BaseModel):
@@ -319,19 +316,16 @@ def pay_claim(claim_id: str, payment: Payment, conn: Db) -> dict[str, Any]:
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
 def sign_off(
-    claim_id: str, sign_off: SignOff, conn: Db, background: BackgroundTasks
+    claim_id: str, handler: SeniorHandler, conn: Db, background: BackgroundTasks
 ) -> dict[str, Any]:
-    """Sign off a payout over the limit as a handler, for the agent to pay."""
+    """Sign off a payout over the limit as the handler, for the agent to pay."""
     claim_in(conn, claim_id, "awaiting_sign_off")
     copy = select(db.claims.c.run_id).where(db.claims.c.claim_id == claim_id)
     if conn.scalar(copy) is not None:
         raise HTTPException(409, f"{claim_id} is part of an evaluation")
-    handler = db.record(conn, "handler", sign_off.handler_id)
-    if not handler or not handler["can_approve_over_limit"]:
-        raise HTTPException(403, f"{sign_off.handler_id} cannot sign off payouts")
     conn.execute(
         insert(db.sign_offs).values(
-            claim_id=claim_id, signed_off_by=sign_off.handler_id
+            claim_id=claim_id, signed_off_by=handler["handler_id"]
         )
     )
     # Runs after the sign-off is committed and the response is sent

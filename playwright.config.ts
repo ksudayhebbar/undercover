@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 const BACKEND_URL = "http://127.0.0.1:8100";
 const AGENT_URL = "http://127.0.0.1:8003";
+const AUTH_URL = "http://127.0.0.1:8004";
 
 export default defineConfig({
   testDir: "e2e",
@@ -15,6 +16,11 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: "node e2e/auth.ts",
+      url: AUTH_URL,
+      reuseExistingServer: false,
+    },
+    {
       command: "uv run -m uvicorn backend.main:app --port 8100",
       url: `${BACKEND_URL}/api/health`,
       env: {
@@ -22,13 +28,18 @@ export default defineConfig({
         UNDERCOVER_DB: "e2e/e2e.db",
         UNDERCOVER_RESET: "1",
         UNDERCOVER_AGENT: AGENT_URL,
+        VITE_SUPABASE_URL: AUTH_URL,
       },
       reuseExistingServer: false,
     },
     {
-      command: "npx vite dashboard --port 5180 --strictPort",
+      command: "npx vite dashboard --mode e2e --port 5180 --strictPort",
       url: "http://localhost:5180",
-      env: { BACKEND_URL },
+      env: {
+        BACKEND_URL,
+        VITE_SUPABASE_URL: AUTH_URL,
+        VITE_SUPABASE_PUBLISHABLE_KEY: "stand-in",
+      },
       reuseExistingServer: false,
     },
   ],

@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { signIn } from "./sign-in";
 
 test("the queue lists every claim", async ({ page }) => {
-  await page.goto("/");
+  await signIn(page);
   await expect(
     page.getByRole("heading", { name: "Claims queue" }),
   ).toBeVisible();

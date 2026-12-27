@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { EvaluationView } from "./EvaluationView";
-import { evaluation, stubApi } from "./fixtures";
+import { evaluation, renderFor, stubApi } from "./fixtures";
 import { Scoreboard } from "./Scoreboard";
 
 afterEach(() => {
@@ -25,7 +25,7 @@ it("lists each evaluation with every measure", async () => {
       evaluation,
     ],
   });
-  render(<Scoreboard />);
+  renderFor(<Scoreboard />);
   expect(await screen.findByText("Held-out set, tiny claims")).toBeDefined();
   expect(screen.getByText("Stopped")).toBeDefined();
   expect(screen.getByText("Effort none, 25 at once")).toBeDefined();
@@ -40,7 +40,7 @@ it("starts an evaluation on the set chosen", async () => {
     "/api/evaluations": [],
     "/api/agent/evaluation": {},
   });
-  render(<Scoreboard />);
+  renderFor(<Scoreboard />);
   expect(await screen.findByText("No evaluations yet")).toBeDefined();
   fireEvent.change(screen.getByLabelText("Claims"), {
     target: { value: "held_out" },
@@ -75,7 +75,7 @@ it("shows the agent beside the handler, with the misses marked", async () => {
       ],
     },
   });
-  render(<EvaluationView runId="4" />);
+  renderFor(<EvaluationView runId="4" />);
   expect(
     (await screen.findByRole("link", { name: "EV4-1002" })).getAttribute(
       "href",
@@ -90,7 +90,7 @@ it("shows the agent beside the handler, with the misses marked", async () => {
 
 it("says when they cannot load", async () => {
   stubApi({});
-  render(
+  renderFor(
     <>
       <Scoreboard />
       <EvaluationView runId="9" />

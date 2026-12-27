@@ -1,7 +1,7 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ClaimView } from "./ClaimView";
-import { detail, stubApi } from "./fixtures";
+import { detail, renderFor, stubApi } from "./fixtures";
 
 afterEach(() => {
   cleanup();
@@ -10,7 +10,7 @@ afterEach(() => {
 
 it("shows the claim in full with its decision", async () => {
   stubApi({ "/api/claims/CLM-1001": detail });
-  render(<ClaimView claimId="CLM-1001" />);
+  renderFor(<ClaimView claimId="CLM-1001" />);
   expect(await screen.findByText("Covered by trip delay.")).toBeDefined();
   expect(screen.getByText("Section 3, Trip Delay")).toBeDefined();
   expect(
@@ -35,7 +35,7 @@ it("shows a claim with no decision yet", async () => {
       customer: { ...detail.customer, previous_claims: [] },
     },
   });
-  render(<ClaimView claimId="CLM-1001" />);
+  renderFor(<ClaimView claimId="CLM-1001" />);
   expect(await screen.findByText("No decision yet")).toBeDefined();
   expect(screen.getByText("Electronics Plus")).toBeDefined();
   expect(screen.getByText("Waiting")).toBeDefined();
@@ -43,13 +43,13 @@ it("shows a claim with no decision yet", async () => {
 
 it("shows an approval that is not paid yet", async () => {
   stubApi({ "/api/claims/CLM-1001": { ...detail, payment: null } });
-  render(<ClaimView claimId="CLM-1001" />);
+  renderFor(<ClaimView claimId="CLM-1001" />);
   expect(await screen.findByText("Not paid yet")).toBeDefined();
 });
 
 it("says when the claim cannot load", async () => {
   stubApi({});
-  render(<ClaimView claimId="CLM-9999" />);
+  renderFor(<ClaimView claimId="CLM-9999" />);
   expect(await screen.findByText("Could not load CLM-9999.")).toBeDefined();
 });
 
@@ -65,10 +65,9 @@ it("offers sign-off on an approval over the limit", async () => {
       decision: { ...detail.decision, payout: 3750 },
       payment: null,
     },
-    "/api/handlers": [],
     "/api/claims/CLM-1003/steps": [],
   });
-  render(<ClaimView claimId="CLM-1003" />);
+  renderFor(<ClaimView claimId="CLM-1003" />);
   expect(await screen.findByRole("button", { name: "Sign off" })).toBeDefined();
   expect(screen.getByText("Waiting for sign-off")).toBeDefined();
 });
@@ -87,9 +86,9 @@ it("shows a signed-off payout before it is paid", async () => {
       payment: null,
     },
   });
-  render(<ClaimView claimId="CLM-1001" />);
+  renderFor(<ClaimView claimId="CLM-1001" />);
   expect(
-    await screen.findByText(/Signed off by HND-02 on Dec 1\d, 2026/),
+    await screen.findByText(/Signed off by Marcus Oyelaran on Dec 1\d, 2026/),
   ).toBeDefined();
   expect(screen.getByText("In progress")).toBeDefined();
 });
@@ -102,9 +101,11 @@ it("shows who signed off a payment and when", async () => {
       payment: { ...detail.payment, ...signedOff },
     },
   });
-  render(<ClaimView claimId="CLM-1001" />);
+  renderFor(<ClaimView claimId="CLM-1001" />);
   expect(
-    await screen.findByText(/after sign-off by HND-02 on Dec 1\d, 2026/),
+    await screen.findByText(
+      /after sign-off by Marcus Oyelaran on Dec 1\d, 2026/,
+    ),
   ).toBeDefined();
 });
 
@@ -117,7 +118,7 @@ it("has no sign-off on an evaluation's copy", async () => {
       payment: null,
     },
   });
-  render(<ClaimView claimId="EV3-1003" />);
+  renderFor(<ClaimView claimId="EV3-1003" />);
   expect(await screen.findByText(/copy is never paid/)).toBeDefined();
   expect(screen.queryByRole("button")).toBeNull();
   expect(

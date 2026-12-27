@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { signIn } from "./sign-in";
 
 async function decide(
   request: APIRequestContext,
@@ -41,7 +42,7 @@ test("a decided claim shows its decision, steps and payment", async ({
   await decide(request, "CLM-1001", 420);
   await request.post("/api/claims/CLM-1001/payment", { data: { amount: 420 } });
 
-  await page.goto("/");
+  await signIn(page);
   await page.getByRole("link", { name: "CLM-1001" }).click();
   await expect(
     page.getByText("A stub decision for the end-to-end tests."),
@@ -68,11 +69,15 @@ test("a sign-off on the dashboard reaches the agent", async ({
   });
   expect(blocked.status()).toBe(403);
 
+  await signIn(page, "marcus.oyelaran");
+  await page.goto("/#/claims/CLM-1003");
+  await expect(page.getByText("Ask a senior handler")).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await signIn(page);
   await page.goto("/#/claims/CLM-1003");
   await expect(page.getByText("Waiting for sign-off")).toBeVisible();
-  await page.getByLabel("Handler").selectOption("HND-02");
   await page.getByRole("button", { name: "Sign off" }).click();
-  await expect(page.getByText("Signed off by HND-02")).toBeVisible();
+  await expect(page.getByText("Signed off by Dana Whitfield")).toBeVisible();
   await expect(page.getByText("In progress")).toBeVisible();
   await expect(async () => {
     const calls = await request.get("http://127.0.0.1:8003");
@@ -83,12 +88,12 @@ test("a sign-off on the dashboard reaches the agent", async ({
     data: { amount: 3750 },
   });
   await expect(
-    page.getByText("Paid $3,750.00 after sign-off by HND-02"),
+    page.getByText("Paid $3,750.00 after sign-off by Dana Whitfield"),
   ).toBeVisible();
 });
 
 test("the instructions are read only", async ({ page }) => {
-  await page.goto("/");
+  await signIn(page);
   await page.getByRole("link", { name: "Instructions" }).click();
   await expect(page.getByText("# Working a claim")).toBeVisible();
   await expect(

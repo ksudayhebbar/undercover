@@ -1,4 +1,5 @@
 import { label, money, time, type ClaimDetail, type Decision } from "./api";
+import { useHandlerName } from "./session";
 import { SignOff } from "./SignOff";
 import { StatusBadge } from "./StatusBadge";
 import { Steps } from "./Steps";
@@ -12,13 +13,14 @@ function PaymentLine({
   detail,
 }: Readonly<{ decision: Decision; detail: ClaimDetail }>) {
   const { payment, claim, run_id, sign_off } = detail;
+  const nameOf = useHandlerName();
   if (payment) {
     return (
       <p>
         Paid <span className="mono">{money(payment.amount)}</span>
         {payment.signed_off_by &&
           payment.signed_off_at &&
-          ` after sign-off by ${payment.signed_off_by} on ${time(payment.signed_off_at)}`}
+          ` after sign-off by ${nameOf(payment.signed_off_by)} on ${time(payment.signed_off_at)}`}
       </p>
     );
   }
@@ -32,8 +34,8 @@ function PaymentLine({
   if (sign_off) {
     return (
       <p>
-        Signed off by {sign_off.signed_off_by} on {time(sign_off.signed_off_at)}
-        . The payment is on its way.
+        Signed off by {nameOf(sign_off.signed_off_by)} on{" "}
+        {time(sign_off.signed_off_at)}. The payment is on its way.
       </p>
     );
   }

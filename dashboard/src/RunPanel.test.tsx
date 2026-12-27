@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { dispatch, stubApi } from "./fixtures";
+import { dispatch, renderFor, stubApi } from "./fixtures";
 import { RunPanel } from "./RunPanel";
 
 afterEach(() => {
@@ -12,7 +12,7 @@ const CURRENT = "/api/dispatches/current";
 
 it("shows each claim of a run with its cost and time", async () => {
   stubApi({ [CURRENT]: dispatch });
-  render(<RunPanel />);
+  renderFor(<RunPanel />);
   expect(await screen.findByText("CLM-1002")).toBeDefined();
   expect(screen.getByText("In progress")).toBeDefined();
   expect(screen.getByText("$0.0123")).toBeDefined();
@@ -35,7 +35,7 @@ it("shows the summary of a finished run", async () => {
       },
     },
   });
-  render(<RunPanel />);
+  renderFor(<RunPanel />);
   expect(
     await screen.findByText("3 approved, 2 declined, 1 referred."),
   ).toBeDefined();
@@ -48,7 +48,7 @@ it("shows the summary of a finished run", async () => {
 
 it("starts a dispatch with the number of agents chosen", async () => {
   const fetchMock = stubApi({ [CURRENT]: null, "/api/agent/dispatch": {} });
-  render(<RunPanel />);
+  renderFor(<RunPanel />);
   const agents = screen.getByLabelText("Claim agents at once");
   expect(agents).toHaveProperty("value", "3");
   fireEvent.change(agents, { target: { value: "25" } });
@@ -65,7 +65,7 @@ it.each([
     new Response('{"detail": "A run is going"}', { status: 409 }),
     "A run is going.",
   ],
-  [new Response('{"detail": []}', { status: 422 }), "The start was refused."],
+  [new Response('{"detail": []}', { status: 422 }), "That was refused."],
   [new Error("offline"), "The backend isn't answering."],
 ])("says why a start failed", async (answer, message) => {
   vi.stubGlobal(
@@ -77,7 +77,7 @@ it.each([
         : Promise.resolve(answer);
     }),
   );
-  render(<RunPanel />);
+  renderFor(<RunPanel />);
   fireEvent.click(screen.getByRole("button", { name: "Start a dispatch" }));
   expect(await screen.findByText(message)).toBeDefined();
 });

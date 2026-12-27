@@ -1,54 +1,58 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { stubApi } from "./fixtures";
+import { marcus, renderFor, stubApi } from "./fixtures";
 import { SignOff } from "./SignOff";
+
+vi.mock("./supabase", () => ({
+  supabase: {
+    auth: {
+      getSession: () =>
+        Promise.resolve({ data: { session: { access_token: "a-token" } } }),
+    },
+  },
+}));
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-const handlers = [{ handler_id: "HND-01", name: "Dana Whitfield" }];
+const PATH = "/api/claims/CLM-1003/sign-off";
 
-async function signOff(status: number) {
-  const fetchMock = stubApi({ "/api/handlers": handlers });
-  fetchMock.mockImplementation((path: string) =>
-    Promise.resolve(
-      path === "/api/handlers"
-        ? new Response(JSON.stringify(handlers))
-        : new Response("{}", { status }),
-    ),
-  );
-  render(<SignOff claimId="CLM-1003" payout={3750} />);
+it("signs off as the signed-in handler", async () => {
+  const fetchMock = stubApi({ [PATH]: {} });
+  renderFor(<SignOff claimId="CLM-1003" payout={3750} />);
   expect(screen.getByText("$3,750.00")).toBeDefined();
-  const button = screen.getByRole("button", { name: "Sign off" });
-  expect(button.hasAttribute("disabled")).toBe(true);
-  await screen.findByRole("option", { name: "Dana Whitfield" });
-  fireEvent.change(screen.getByRole("combobox"), {
-    target: { value: "HND-01" },
-  });
-  fireEvent.click(button);
+  fireEvent.click(screen.getByRole("button", { name: "Sign off" }));
   await waitFor(() => {
-    expect(fetchMock).toHaveBeenCalledWith("/api/claims/CLM-1003/sign-off", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ handler_id: "HND-01" }),
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      PATH,
+      expect.objectContaining({
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer a-token",
+        },
+      }),
+    );
   });
-}
-
-it("signs off as the chosen handler", async () => {
-  await signOff(200);
-  expect(screen.queryByText("The sign-off was refused.")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("says when the sign-off is refused", async () => {
-  await signOff(403);
-  expect(await screen.findByText("The sign-off was refused.")).toBeDefined();
+it("says why the sign-off is refused", async () => {
+  const refused = new Response('{"detail": "Claim CLM-1003 is decided"}', {
+    status: 409,
+  });
+  stubApi({}).mockResolvedValue(refused);
+  renderFor(<SignOff claimId="CLM-1003" payout={3750} />);
+  fireEvent.click(screen.getByRole("button", { name: "Sign off" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Claim CLM-1003 is decided.",
+  );
+});
+
+it("tells a handler who can't sign off why", () => {
+  renderFor(<SignOff claimId="CLM-1003" payout={3750} />, marcus);
+  expect(screen.getByText(/Ask a senior handler/)).toBeDefined();
+  expect(screen.queryByRole("button")).toBeNull();
 });

@@ -2,6 +2,7 @@ import httpx
 import pytest
 
 from backend import agent_service
+from backend.tests.sign_in import signed_in
 
 RESUME = agent_service.resume
 
@@ -49,9 +50,8 @@ def test_payment_over_limit_is_blocked(client):
     assert detail["claim"]["status"] == "awaiting_sign_off"
 
 
-def sign_off(client, handler_id="HND-01"):
-    body = {"handler_id": handler_id}
-    return client.post("/api/claims/CLM-1003/sign-off", json=body)
+def sign_off(client, claim_id="CLM-1003", **request):
+    return client.post(f"/api/claims/{claim_id}/sign-off", **request)
 
 
 def pay(client, amount=3750):
@@ -110,16 +110,17 @@ def test_the_sign_off_stands_when_the_agent_is_away(client, monkeypatch, caplog)
     assert status(client, "CLM-1003") == "in_progress"
 
 
-def test_sign_off_needs_a_known_handler(client):
+def test_only_a_senior_handler_signs_off(client):
     decide(client, "CLM-1003", 3750)
-    signed = client.post("/api/claims/CLM-1003/sign-off", json={"handler_id": "HND-99"})
-    assert signed.status_code == 403
+    refused = sign_off(client, headers=signed_in("marcus"))
+    assert refused.status_code == 403
+    assert "Marcus Oyelaran can't do this" in refused.json()["detail"]
+    assert status(client, "CLM-1003") == "awaiting_sign_off"
 
 
 def test_sign_off_needs_a_claim_awaiting_it(client):
     decide(client, "CLM-1001", 420)
-    signed = client.post("/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-01"})
-    assert signed.status_code == 409
+    assert sign_off(client, "CLM-1001").status_code == 409
 
 
 @pytest.mark.parametrize("decision", ["decline", "refer"])

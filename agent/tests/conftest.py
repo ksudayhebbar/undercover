@@ -14,6 +14,7 @@ from agent import claim, dispatcher, main, progress
 from agent.harness import work_claim
 from backend import agent_service
 from backend.main import app
+from backend.tests.sign_in import signed_in, trust
 
 
 @pytest.fixture
@@ -34,7 +35,8 @@ def api(tmp_path, monkeypatch, saver) -> Iterator[TestClient]:
     monkeypatch.setattr(claim, "RETRY_DELAY", 0)
     monkeypatch.setattr(agent_service, "resume", lambda _: None)
     monkeypatch.setattr(dispatcher, "RETRY_WAIT", 0)
-    with TestClient(app) as client:
+    trust(monkeypatch)
+    with TestClient(app, headers=signed_in()) as client:
         monkeypatch.setattr(main, "backend", lambda: client)
         yield client
 

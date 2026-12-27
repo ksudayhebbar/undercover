@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { signIn } from "./sign-in";
 
 const NEW = { agents: 5, model: "stub", effort: null };
 
@@ -45,7 +46,7 @@ test("a dispatch started on the dashboard reaches the agent", async ({
   page,
   request,
 }) => {
-  await page.goto("/");
+  await signIn(page);
   await page.getByLabel("Claim agents at once").fill("7");
   await page.getByRole("button", { name: "Start a dispatch" }).click();
   await expect(page.getByText("The agent has it.")).toBeVisible();
@@ -65,6 +66,7 @@ test("an evaluation started on the dashboard is scored", async ({
   page,
   request,
 }) => {
+  await signIn(page);
   await page.goto("/#/scoreboard");
   await page.getByRole("combobox").selectOption("held_out");
   await page.getByLabel("Only the five tiny claims").check();

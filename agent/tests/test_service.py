@@ -15,8 +15,7 @@ def held(api, monkeypatch) -> TestClient:
 
 
 def sign_off(api):
-    body = {"handler_id": "HND-02"}
-    return api.post("/api/claims/CLM-1003/sign-off", json=body).json()
+    return api.post("/api/claims/CLM-1003/sign-off").json()
 
 
 def detail(api):
@@ -31,14 +30,14 @@ def test_a_sign_off_resumes_the_claim_and_pays_it(api, held, monkeypatch, saver)
     found = detail(api)
     assert found["claim"]["status"] == "decided"
     assert found["payment"]["amount"] == 3750
-    assert found["payment"]["signed_off_by"] == "HND-02"
+    assert found["payment"]["signed_off_by"] == "HND-01"
     assert found["payment"]["signed_off_at"]
     (thread_id,) = saver.storage
     graph = claim.build_graph(
         claim.Job("CLM-1003", thread_id, None, None), replies(), saver
     )
     state = graph.get_state({"configurable": {"thread_id": thread_id}})
-    assert (state.next, state.values["approved_by"]) == ((), "HND-02")
+    assert (state.next, state.values["approved_by"]) == ((), "HND-01")
 
 
 def test_a_second_call_pays_nothing_more(api, held, capsys):

@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import Connection, insert, select
 
 from backend import agent_service, db, scoring
+from backend.auth import Handler
 from backend.db import Db
 from backend.runs import Agents, add_run, claims_of, totals
 
@@ -72,7 +73,7 @@ def evaluations(conn: Connection, run_id: int | None) -> list[dict[str, Any]]:
 @router.post(
     "/api/agent/evaluation", operation_id="ask_for_evaluation", status_code=202
 )
-def ask_for_evaluation(request: EvaluationRequest) -> dict[str, str]:
+def ask_for_evaluation(request: EvaluationRequest, _: Handler) -> dict[str, str]:
     """Ask the agent's service to start an evaluation, with N claim agents at once."""
     return agent_service.start("/evaluations", request.model_dump())
 

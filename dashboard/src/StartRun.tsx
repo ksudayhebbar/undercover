@@ -1,4 +1,5 @@
 import { useState, type ReactNode, type SubmitEvent } from "react";
+import { useAction } from "./useAction";
 
 export function StartRun({
   path,
@@ -12,28 +13,12 @@ export function StartRun({
   children?: ReactNode;
 }>) {
   const [agents, setAgents] = useState(3);
-  const [message, setMessage] = useState<{ text: string; failed: boolean }>();
-
-  const start = async () => {
-    const response = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...options, agents }),
-    });
-    if (response.ok) {
-      setMessage({ text: "The agent has it.", failed: false });
-      return;
-    }
-    const { detail } = (await response.json()) as { detail: unknown };
-    const text = typeof detail === "string" ? detail : "The start was refused";
-    setMessage({ text: `${text}.`, failed: true });
-  };
+  const [accepted, setAccepted] = useState(false);
+  const { act, problem, busy } = useAction();
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    start().catch(() => {
-      setMessage({ text: "The backend isn't answering.", failed: true });
-    });
+    void act(path, { ...options, agents }).then(setAccepted);
   };
 
   return (
@@ -52,9 +37,14 @@ export function StartRun({
           }}
         />
       </label>
-      <button type="submit">{button}</button>
-      {message && (
-        <p className={message.failed ? "error" : "muted"}>{message.text}</p>
+      <button type="submit" disabled={busy}>
+        {button}
+      </button>
+      {accepted && <p className="muted">The agent has it.</p>}
+      {problem && (
+        <p className="error" role="alert">
+          {problem}
+        </p>
       )}
     </form>
   );

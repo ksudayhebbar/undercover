@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection, func, insert, select, update
 
 from backend import agent_service, db
+from backend.auth import Handler
 from backend.db import Db
 
 router = APIRouter()
@@ -113,7 +114,7 @@ def summary(claims: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 @router.post("/api/agent/dispatch", operation_id="ask_for_dispatch", status_code=202)
-def ask_for_dispatch(request: DispatchRequest) -> dict[str, str]:
+def ask_for_dispatch(request: DispatchRequest, _: Handler) -> dict[str, str]:
     """Ask the agent's service to start a dispatch, with N claim agents at once."""
     return agent_service.start("/dispatches", request.model_dump())
 

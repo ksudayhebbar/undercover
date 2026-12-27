@@ -1,3 +1,5 @@
+import { createElement, type ReactElement } from "react";
+import { render, type RenderResult } from "@testing-library/react";
 import { vi } from "vitest";
 import type {
   ClaimDetail,
@@ -5,6 +7,7 @@ import type {
   Dispatch,
   EvaluationDetail,
 } from "./api";
+import { SignedInContext, type Handler } from "./session";
 
 export const summary: ClaimSummary = {
   claim_id: "CLM-1001",
@@ -170,4 +173,26 @@ export function stubApi(routes: Record<string, unknown>) {
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
+}
+
+export const dana: Handler = {
+  handler_id: "HND-01",
+  name: "Dana Whitfield",
+  role: "Senior Claims Handler",
+  email: "dana.whitfield@undercover.example",
+  can_approve_over_limit: true,
+};
+
+export const marcus: Handler = {
+  handler_id: "HND-02",
+  name: "Marcus Oyelaran",
+  role: "Claims Handler",
+  email: "marcus.oyelaran@undercover.example",
+  can_approve_over_limit: false,
+};
+
+/** Renders part of the dashboard for a signed-in handler. */
+export function renderFor(page: ReactElement, handler = dana): RenderResult {
+  const value = { handler, handlers: [dana, marcus] };
+  return render(createElement(SignedInContext, { value }, page));
 }

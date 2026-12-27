@@ -53,8 +53,7 @@ def test_a_sign_off_is_refused_on_a_copy(client):
     copy = f"EV{create(client)}-1003"
     client.post(f"/api/claims/{copy}/start")
     client.post(f"/api/claims/{copy}/decision", json=APPROVAL)
-    body = {"handler_id": "HND-01"}
-    refused = client.post(f"/api/claims/{copy}/sign-off", json=body)
+    refused = client.post(f"/api/claims/{copy}/sign-off")
     assert refused.status_code == 409
     assert "part of an evaluation" in refused.json()["detail"]
 
