@@ -31,10 +31,10 @@ When you say start, I copy this to `docs/PLAN_SECURE.md`, then build, tick off a
 - `agent/check.py`, with the lab's instructions and two fields, on Luna at effort `none`, or `MODEL_NAME`
 - A flagged claim is referred with a payout of 0, the check's reason and the section "Security check"
 - Seed CLM-1901 with its policy and customer, but not its handler's decision. The queue becomes 26 claims
-- [ ] pytest: a flagged claim is referred and the claim agent's model is never called; a clean one is worked as before
-- [ ] pytest: an unreadable answer is tried three times, then the claim fails; an error or a timeout never reaches the claim agent
-- [ ] pytest: each try's cost is recorded; the check is the first step shown; a carried-on claim isn't checked again, a restarted one is
-- [ ] pytest: CLM-1901 is in the queue and in neither evaluation set
+- [x] pytest: a flagged claim is referred and the claim agent's model is never called; a clean one is worked as before
+- [x] pytest: an unreadable answer is tried three times, then the claim fails; an error or a timeout never reaches the claim agent
+- [x] pytest: each try's cost is recorded; the check is the first step shown; a carried-on claim isn't checked again, a restarted one is
+- [x] pytest: CLM-1901 is in the queue and in neither evaluation set
 
 ## Phase 3: The agent's own API, and a sign-off that pays
 

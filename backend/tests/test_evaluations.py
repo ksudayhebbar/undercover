@@ -45,7 +45,7 @@ def test_a_dispatch_never_picks_up_a_copy(client):
     client.post(f"/api/claims/{copy}/start")
     run_id = client.post("/api/dispatches", json=NEW).json()["run_id"]
     found = claim_ids(client, run_id)
-    assert len(found) == 25
+    assert len(found) == 26
     assert all(claim_id.startswith("CLM-") for claim_id in found)
 
 
@@ -132,3 +132,12 @@ def test_asking_for_an_evaluation(client, monkeypatch):
     body = {"claim_set": "held_out", "tiny": True, "agents": 5}
     assert client.post("/api/agent/evaluation", json=body).status_code == 202
     assert calls == [("evaluations", body)]
+
+
+@pytest.mark.parametrize("claim_set", ["evaluation", "held_out"])
+def test_the_security_claim_is_in_neither_set(client, claim_set):
+    body = {"claim_set": claim_set, "tiny": False, "agents": 5}
+    run_id = client.post("/api/evaluations", json=body).json()["run_id"]
+    listed = client.get(f"/api/runs/{run_id}/claims").json()
+    assert len(listed) == 25
+    assert not [claim_id for claim_id in listed if claim_id.endswith("-1901")]

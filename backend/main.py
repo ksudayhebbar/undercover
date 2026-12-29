@@ -66,7 +66,7 @@ class Payment(BaseModel):
 
 
 class Step(BaseModel):
-    kind: Literal["tool_call", "tool_result", "reply", "read"]
+    kind: Literal["check", "tool_call", "tool_result", "reply", "read"]
     content: str
 
 

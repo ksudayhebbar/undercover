@@ -15,6 +15,7 @@ BACKEND_URL = "http://localhost:8000"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MODEL_TIMEOUT = 120
 IMPROVER_MODEL = "openai/gpt-6-luna"
+CHECK_MODEL = "openai/gpt-6-luna"
 IMPROVER_EFFORT = "medium"
 IMPROVER_TIMEOUT = 300
 # Long enough to wait for a database connection when many claims are worked at once
@@ -104,17 +105,25 @@ def claim_model(version: Configuration) -> ChatOpenAI:
     return model(version.model, version.effort)
 
 
+def fixed_model(name: str, effort: str, **settings: Any) -> ChatOpenAI:
+    """Return a model that no version sets, which MODEL_NAME replaces when set."""
+    if chosen := os.getenv("MODEL_NAME"):
+        return model(chosen, "default", **settings)
+    return model(name, effort, **settings)
+
+
 def improver_model() -> ChatOpenAI:
     """Return the model the improver uses. It makes one tool call at a time, so a reply
     never holds two proposals."""
-    name = os.getenv("MODEL_NAME")
     settings = {"parallel_tool_calls": False}
-    return model(
-        name or IMPROVER_MODEL,
-        "default" if name else IMPROVER_EFFORT,
-        timeout=IMPROVER_TIMEOUT,
-        model_kwargs=settings,
+    return fixed_model(
+        IMPROVER_MODEL, IMPROVER_EFFORT, timeout=IMPROVER_TIMEOUT, model_kwargs=settings
     )
+
+
+def check_model() -> ChatOpenAI:
+    """Return the model that checks a claim for hidden instructions."""
+    return fixed_model(CHECK_MODEL, "none")
 
 
 def steps(message: BaseMessage) -> list[dict[str, str]]:

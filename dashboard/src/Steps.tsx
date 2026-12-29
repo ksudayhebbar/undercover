@@ -2,12 +2,13 @@ import { usePolling } from "./usePolling";
 
 export interface Step {
   id: number;
-  kind: "tool_call" | "tool_result" | "reply" | "read";
+  kind: "check" | "tool_call" | "tool_result" | "reply" | "read";
   content: string;
   created_at: string;
 }
 
 const KIND_LABELS: Record<Step["kind"], string> = {
+  check: "Security check",
   tool_call: "Calls",
   tool_result: "Result",
   reply: "Says",
@@ -29,7 +30,7 @@ function StepRow({ step }: Readonly<{ step: Step }>) {
           <pre>{step.content}</pre>
         </details>
       ) : (
-        <span className={step.kind === "reply" ? "" : "mono"}>
+        <span className={["reply", "check"].includes(step.kind) ? "" : "mono"}>
           {step.content}
         </span>
       )}

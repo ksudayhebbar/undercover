@@ -103,5 +103,5 @@ test("an evaluation started on the dashboard is scored", async ({
   ).toBeVisible();
 
   await page.getByRole("link", { name: "Queue" }).click();
-  await expect(page.locator("tbody tr")).toHaveCount(25);
+  await expect(page.locator("tbody tr")).toHaveCount(26);
 });

@@ -334,7 +334,11 @@ def init(reset: bool) -> None:
 
 def seed(conn: Connection) -> None:
     """Load the claims queue and the records behind it."""
-    queue = [{**claim, "status": "waiting"} for claim in load("claims.json")]
+    # The security team's claim joins the queue, without its handler's decision
+    queue = [
+        {**claim, "status": "waiting"}
+        for claim in load("claims.json") + load("security/claims.json")
+    ]
     conn.execute(
         insert(claims),
         [
@@ -348,9 +352,11 @@ def seed(conn: Connection) -> None:
         ],
     )
     plans = load("plans.json")
+    policies = load("policies.json") + load("security/policies.json")
+    customers = load("customers.json") + load("security/customers.json")
     found = [
-        *(("policy", p["policy_id"], p) for p in load("policies.json")),
-        *(("customer", c["customer_id"], c) for c in load("customers.json")),
+        *(("policy", p["policy_id"], p) for p in policies),
+        *(("customer", c["customer_id"], c) for c in customers),
         *(("plan", p["plan"], p) for p in plans["plans"]),
         *(("add_on", a["add_on"], a) for a in plans["add_ons"]),
         *(("handler", h["handler_id"], h) for h in load("handlers.json")),

@@ -74,6 +74,7 @@ def test_refer(api):
 def test_steps_and_reads_are_recorded(api):
     work_alone("CLM-1001", factory(decide("CLM-1001")))
     steps = api.get("/api/claims/CLM-1001/steps").json()
+    assert steps.pop(0)["kind"] == "check"
     assert [s["kind"] for s in steps] == [
         *["tool_call", "tool_result"] * 2,
         "tool_call",
@@ -100,7 +101,7 @@ def test_a_backend_error_goes_back_to_the_model(api):
     model = replies(call("get_claim", claim_id="CLM-9999"), AIMessage("Stopped."))
     work_alone("CLM-1001", factory(model, decide("CLM-1001")))
     steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
-    assert steps[1].startswith(
+    assert steps[2].startswith(
         "get_claim: Error: GET /api/claims/CLM-9999: Refused (404)"
     )
 
@@ -148,7 +149,7 @@ def test_a_refused_decision_goes_back_to_the_model(api, monkeypatch):
     model = replies(refused, *decide("CLM-1001").messages)
     assert work_alone("CLM-1001", factory(model)).endswith("$420.00, decided")
     steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
-    assert steps[1].startswith("record_decision: Refused (422)")
+    assert steps[2].startswith("record_decision: Refused (422)")
 
 
 def test_a_dropped_connection_is_tried_again(api, monkeypatch):
@@ -233,7 +234,7 @@ def test_a_claim_is_worked_with_the_payout_tool(api):
     )
     work_alone("CLM-1001", factory(replies(payout, *script)))
     steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
-    assert '"payout": 420.0' in steps[1]
+    assert '"payout": 420.0' in steps[2]
 
 
 def test_tracing_is_off_without_keys(monkeypatch):
@@ -258,7 +259,7 @@ def test_a_claim_is_traced_in_the_session_of_its_thread(monkeypatch):
 
 
 def test_the_claim_agent_has_no_way_to_the_scores():
-    parts = ("claim", "harness", "dispatcher", "main")
+    parts = ("check", "claim", "harness", "dispatcher", "main")
     source = "".join(Path(f"agent/{part}.py").read_text() for part in parts)
     paths = re.findall(r'"(/api/[^"]*)"', source)
     assert "/api/claims/{claim_id}/configuration" in paths

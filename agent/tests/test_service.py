@@ -73,8 +73,8 @@ def test_a_dispatch_works_every_claim(api, agent):
     found = api.get("/api/dispatches/current").json()
     assert (found["status"], found["agents"]) == ("finished", 25)
     assert (found["model"], found["effort"]) == ("stub", "default")
-    assert found["cost"] == pytest.approx(0.1)
-    assert found["summary"]["approved"] == 25
+    assert found["cost"] == pytest.approx(0.104)
+    assert found["summary"]["approved"] == 26
 
 
 def test_a_second_start_is_refused_while_a_run_is_going(api, agent):

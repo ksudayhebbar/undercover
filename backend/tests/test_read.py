@@ -9,7 +9,8 @@ from backend import db
 
 def test_list_claims(client):
     claims = client.get("/api/claims").json()
-    assert len(claims) == 25
+    assert len(claims) == 26
+    assert claims[-1]["claim_id"] == "CLM-1901"
     assert {c["status"] for c in claims} == {"waiting"}
     assert claims[0]["claim_id"] == "CLM-1001"
     assert claims[0]["customer_name"] == "Maya Patel"

@@ -7,11 +7,12 @@
 5. Use uv: ALWAYS `uv run`, NEVER `python3`.
 6. TypeScript: strict mode, never `any`.
 
-## The agent's six parts
+## The agent's seven parts
 
 Keep each to its own job:
 
 - `agent/claim.py`: the claim agent, a graph that works one claim
+- `agent/check.py`: the security check on a claim, before the claim agent's model sees it
 - `agent/harness.py`: works one claim from wherever it stands and puts problems right. It is the only way in to the claim agent
 - `agent/dispatcher.py`: hands a run's claims to the harness, with no model
 - `agent/improver.py`: the improver, which works a round and pauses for a handler. Only it uses `agent/improver_api.py`, so the claim agent has no way to the scores or the handlers' decisions

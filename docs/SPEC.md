@@ -59,6 +59,7 @@ The improver can't change the objectives, the noise and tolerance, the spending 
 ## Rules
 
 - A payout over the approval limit, a setting that starts at $1,000, needs a senior handler's sign-off. A new limit applies to the decisions recorded after it. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay.
+- A second model checks every claim for instructions hidden in what the customer wrote, before the claim agent reads it. A claim that has one goes to a handler as a referral, with the reason, and the claim agent never sees it. The improver can't change this check or turn it off.
 - Decisions follow the policy wording, and the claims manual where the wording leaves something open.
 - Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them. The improver reads those on the evaluation set, and of the held-out set it sees the scores only.
 - Amounts are in US dollars.

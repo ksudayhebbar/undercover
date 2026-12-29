@@ -27,7 +27,7 @@ def test_a_dispatch_takes_the_claims_in_progress_and_waiting(client):
     client.post("/api/claims/CLM-1005/decision", json=DECISION)
     run_id = create(client)
     found = client.get(f"/api/runs/{run_id}/claims").json()
-    assert len(found) == 24
+    assert len(found) == 25
     assert "CLM-1001" in found
     assert "CLM-1005" not in found
     current = client.get("/api/dispatches/current").json()

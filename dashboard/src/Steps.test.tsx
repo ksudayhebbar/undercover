@@ -30,6 +30,7 @@ it("shows each step the agent took", async () => {
         created_at: "",
       },
       { id: 4, kind: "reply", content: "Approved, $420.00.", created_at: "" },
+      { id: 5, kind: "check", content: "Passed. Nothing.", created_at: "" },
     ],
   });
   render(<Steps claimId="CLM-1001" />);
@@ -38,6 +39,7 @@ it("shows each step the agent took", async () => {
   expect(screen.getByText("Calls")).toBeDefined();
   expect(screen.getByText("Result")).toBeDefined();
   expect(screen.getByText("Says")).toBeDefined();
+  expect(screen.getByText("Security check")).toBeDefined();
   expect(screen.getByText("Sections read")).toBeDefined();
   expect(screen.getAllByText("Claims manual 9. Repeat claims")).toHaveLength(2);
 });

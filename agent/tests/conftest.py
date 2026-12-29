@@ -10,7 +10,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent import claim, dispatcher, main, progress
+from agent import check, claim, dispatcher, main, progress
 from agent.harness import work_claim
 from backend import agent_service
 from backend.main import app
@@ -37,6 +37,7 @@ def api(tmp_path, monkeypatch, saver) -> Iterator[TestClient]:
     monkeypatch.setattr(claim, "RETRY_DELAY", 0)
     monkeypatch.setattr(agent_service, "resume", lambda _: None)
     monkeypatch.setattr(dispatcher, "RETRY_WAIT", 0)
+    monkeypatch.setattr(check, "checker", PassingChecker)
     trust(monkeypatch)
     stub_judge(monkeypatch)
     monkeypatch.delenv("MODEL_NAME", raising=False)
@@ -78,6 +79,34 @@ class StoppingModel(StubModel):
 
 
 USAGE = {"prompt_tokens": 100, "completion_tokens": 10, "cost": 0.001}
+
+
+def screening(reason="Nothing found.", instructions_found=False):
+    return check.Screening(reason=reason, instructions_found=instructions_found)
+
+
+class StubChecker:
+    """The security check's model, with scripted answers. None can't be read, and an
+    exception is raised."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.seen = []
+
+    def invoke(self, messages):
+        self.seen.append(messages)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        raw = AIMessage("", response_metadata={"token_usage": USAGE})
+        return {"raw": raw, "parsed": answer, "parsing_error": None}
+
+
+class PassingChecker:
+    """The security check's model when it passes every claim, at no cost."""
+
+    def invoke(self, _):
+        return {"raw": AIMessage(""), "parsed": screening(), "parsing_error": None}
 
 
 def call(name, **args):

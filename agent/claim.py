@@ -25,6 +25,7 @@ from langgraph.prebuilt.tool_node import ToolInvocationError
 from langgraph.types import Command, RetryPolicy, interrupt
 from pydantic import BaseModel, Field
 
+from agent import check
 from agent.main import (
     RETRY_DELAY,
     BackendError,
@@ -222,6 +223,11 @@ def tool_error(error: BackendError | ToolInvocationError) -> str:
     return f"Error: {error}"
 
 
+def after_check(state: ClaimState) -> str:
+    """Hand the claim to the agent, unless the check has referred it."""
+    return END if state.get("status") else "agent"
+
+
 def after_agent(state: ClaimState) -> str:
     """Run the tools the model asked for, or stop."""
     last = state["messages"][-1]
@@ -254,6 +260,27 @@ def build_graph(
     model_with_tools = llm.bind_tools(TOOLS)
     tool_node = ToolNode(TOOLS, handle_tool_errors=tool_error)
     recorder = Recorder(job)
+
+    def security_check(state: ClaimState) -> dict[str, str]:
+        """Refer a claim that tries to instruct us, before the agent's model sees it."""
+        check_round(job.round_id)
+        path = f"/api/claims/{state['claim_id']}"
+        claim = call("GET", path)["claim"]
+        del claim["status"]
+
+        def record(content: str, reply: AIMessage) -> None:
+            recorder.record([{"kind": "check", "content": content}], reply)
+
+        found = check.screen(claim, record)
+        if not found.instructions_found:
+            return {}
+        referral = {
+            "decision": "refer",
+            "payout": 0,
+            "reason": found.reason,
+            "policy_section": "Security check",
+        }
+        return {"status": call("POST", f"{path}/decision", referral)["status"]}
 
     def agent(state: ClaimState) -> dict[str, Any]:
         """Call the model with the conversation so far."""
@@ -293,12 +320,14 @@ def build_graph(
         retry_on=lambda error: not isinstance(error, SETTLED_ELSEWHERE),
     )
     builder = StateGraph(ClaimState)
+    builder.add_node("security_check", security_check, retry_policy=dropped)
     builder.add_node("agent", agent, retry_policy=failed)
     builder.add_node("tools", tools, retry_policy=dropped)
     builder.add_node("approval", approval)
     builder.add_node("pay", pay, retry_policy=dropped)
 
-    builder.add_edge(START, "agent")
+    builder.add_edge(START, "security_check")
+    builder.add_conditional_edges("security_check", after_check, ["agent", END])
     builder.add_conditional_edges("agent", after_agent, ["tools", END])
     builder.add_conditional_edges(
         "tools", after_tools, ["agent", "approval", "pay", END]
