@@ -8,6 +8,7 @@ from fastapi import APIRouter
 from sqlalchemy import Connection, RowMapping, select
 
 from backend import db
+from backend.auth import AGENT
 from backend.db import Db
 
 router = APIRouter()
@@ -57,7 +58,11 @@ def diff(old: str, new: str) -> list[dict[str, str]]:
     ]
 
 
-@router.get("/api/claims/{claim_id}/configuration", operation_id="get_configuration")
+@router.get(
+    "/api/claims/{claim_id}/configuration",
+    operation_id="get_configuration",
+    dependencies=AGENT,
+)
 def get_configuration(claim_id: str, conn: Db) -> dict[str, Any]:
     """Get the version a claim agent works a claim with: its evaluation's, or the
     current one."""

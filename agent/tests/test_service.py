@@ -1,9 +1,10 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import claim, service
+from agent import claim, main, service
 from agent.tests.conftest import decide, factory, replies, swarm, work_alone
 from backend import agent_service
+from backend.tests.sign_in import API_KEY
 
 
 @pytest.fixture
@@ -107,3 +108,20 @@ def test_a_run_left_running_is_stopped_when_the_service_starts(api, monkeypatch)
     monkeypatch.setattr(service, "in_background", lambda work: work())
     with TestClient(service.app):
         assert api.get("/api/dispatches/current").json()["status"] == "stopped"
+
+
+def test_the_service_needs_the_key_to_start(api, monkeypatch):
+    monkeypatch.delenv("UNDERCOVER_API_KEY")
+    with (
+        pytest.raises(RuntimeError, match="UNDERCOVER_API_KEY is missing"),
+        TestClient(service.app),
+    ):
+        pass
+
+
+def test_a_wrong_key_gets_the_agent_nowhere(api, monkeypatch):
+    monkeypatch.setenv("UNDERCOVER_API_KEY", "another-key")
+    sent = main.request("GET", "/api/claims/CLM-1001")
+    assert sent.request.headers["X-API-Key"] == "another-key"
+    monkeypatch.setenv("UNDERCOVER_API_KEY", API_KEY)
+    assert main.request("GET", "/api/claims/CLM-1001").is_success

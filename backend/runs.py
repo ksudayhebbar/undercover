@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection, func, insert, select
 
 from backend import agent_service, configuration, db
-from backend.auth import Handler
+from backend.auth import AGENT, HANDLER, Handler
 from backend.db import Db
 
 router = APIRouter()
@@ -115,7 +115,7 @@ def ask_for_dispatch(request: DispatchRequest, _: Handler) -> dict[str, str]:
     return agent_service.start("/dispatches", request.model_dump())
 
 
-@router.post("/api/dispatches", operation_id="create_dispatch")
+@router.post("/api/dispatches", operation_id="create_dispatch", dependencies=AGENT)
 def create_dispatch(new: DispatchRequest, conn: Db) -> dict[str, int]:
     """Create a dispatch over the claims in progress and waiting, oldest first."""
     query = select(db.claims).where(
@@ -133,7 +133,9 @@ def create_dispatch(new: DispatchRequest, conn: Db) -> dict[str, int]:
     return {"run_id": run_id}
 
 
-@router.get("/api/dispatches/current", operation_id="get_current_dispatch")
+@router.get(
+    "/api/dispatches/current", operation_id="get_current_dispatch", dependencies=HANDLER
+)
 def get_current_dispatch(conn: Db) -> dict[str, Any] | None:
     """Get the latest dispatch with its claims, or null before the first."""
     query = select(func.max(db.runs.c.run_id)).where(db.runs.c.kind == "dispatch")
@@ -149,7 +151,9 @@ def get_current_dispatch(conn: Db) -> dict[str, Any] | None:
     }
 
 
-@router.get("/api/runs/{run_id}/claims", operation_id="list_run_claims")
+@router.get(
+    "/api/runs/{run_id}/claims", operation_id="list_run_claims", dependencies=AGENT
+)
 def list_run_claims(run_id: int, conn: Db) -> list[str]:
     """List the ids of a run's claims, in the order to work them."""
     find_run(conn, run_id)

@@ -1,3 +1,5 @@
+import { supabase } from "./supabase";
+
 export type Status =
   "waiting" | "in_progress" | "awaiting_sign_off" | "decided" | "needs_handler";
 export type DecisionKind = "approve" | "decline" | "refer";
@@ -86,8 +88,14 @@ export interface ClaimDetail {
   payment: Payment | null;
 }
 
+/** The header that says who is signed in. */
+export async function signedInHeader(): Promise<{ Authorization: string }> {
+  const { data } = await supabase.auth.getSession();
+  return { Authorization: `Bearer ${data.session?.access_token ?? ""}` };
+}
+
 export async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(path);
+  const response = await fetch(path, { headers: await signedInHeader() });
   if (!response.ok)
     throw new Error(`${path} returned ${String(response.status)}`);
   return (await response.json()) as T;

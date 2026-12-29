@@ -3,6 +3,15 @@ import { afterEach, expect, it, vi } from "vitest";
 import { stubApi } from "./fixtures";
 import { POLL_MS, usePolling } from "./usePolling";
 
+vi.mock("./supabase", () => ({
+  supabase: {
+    auth: {
+      getSession: () =>
+        Promise.resolve({ data: { session: { access_token: "a-token" } } }),
+    },
+  },
+}));
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -23,4 +32,7 @@ it("loads again on every interval", async () => {
   });
   expect(screen.getByText("n=1")).toBeDefined();
   expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock).toHaveBeenCalledWith("/api/probe", {
+    headers: { Authorization: "Bearer a-token" },
+  });
 });

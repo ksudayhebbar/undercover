@@ -1,5 +1,6 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { signIn } from "./sign-in";
+import { test } from "./test";
 
 const DANA = { handler_id: "HND-01" };
 const DECISION = {
@@ -62,24 +63,16 @@ test("a senior handler approves the improver's change", async ({
   await expect(page.getByText("Check the dates first.")).toBeVisible();
   await page.getByRole("button", { name: "Approve" }).click();
   await dialog.getByRole("button", { name: "Approve" }).click();
+  const asked = `/rounds/${String(id)}/decision `;
+  let answer = "";
   await expect(async () => {
-    const calls = (await (
-      await request.get("http://127.0.0.1:8003")
-    ).json()) as string[];
-    expect(
-      calls.some((call) => call.startsWith(`/rounds/${String(id)}/decision`)),
-    ).toBe(true);
+    const calls = await request.get("http://127.0.0.1:8003");
+    const found = (await calls.json()) as string[];
+    answer = found.find((call) => call.startsWith(asked)) ?? "";
+    expect(answer).not.toBe("");
   }).toPass();
-
-  const waiting = await request.get("/api/rounds");
-  const [shown] = (await waiting.json()) as { proposal: { number: number } }[];
   await request.post(`${round}/decision`, {
-    data: {
-      ...DANA,
-      proposal: shown.proposal.number,
-      decision: "approve",
-      reason: "",
-    },
+    data: JSON.parse(answer.slice(asked.length)) as object,
   });
   await evaluate(request, round);
   await request.post(`${round}/verdict`);

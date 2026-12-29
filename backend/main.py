@@ -30,7 +30,7 @@ from backend import (
     runs,
     settings,
 )
-from backend.auth import SeniorHandler
+from backend.auth import AGENT, EITHER, HANDLER, SeniorHandler
 from backend.db import Db
 
 MAX_ATTEMPTS = 2
@@ -132,7 +132,7 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/api/claims", operation_id="list_claims")
+@app.get("/api/claims", operation_id="list_claims", dependencies=HANDLER)
 def list_claims(conn: Db) -> list[dict[str, Any]]:
     """List the claims queue in order, with each claim's status and decision."""
     customers = db.records_of(conn, "customer")
@@ -163,7 +163,7 @@ def list_claims(conn: Db) -> list[dict[str, Any]]:
     ]
 
 
-@app.get("/api/claims/{claim_id}", operation_id="get_claim")
+@app.get("/api/claims/{claim_id}", operation_id="get_claim", dependencies=EITHER)
 def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
     """Get a claim in full, with its policy, plan, customer and decision."""
     found = claim_so_far(conn, claim_id)
@@ -230,7 +230,11 @@ def sections(document: Document) -> dict[str, dict[str, str]]:
     return found
 
 
-@app.get("/api/documents/{document}/sections", operation_id="list_sections")
+@app.get(
+    "/api/documents/{document}/sections",
+    operation_id="list_sections",
+    dependencies=AGENT,
+)
 def list_sections(document: Document) -> list[dict[str, str]]:
     """List the numbered sections of the policy wording or the claims manual."""
     return [
@@ -239,7 +243,9 @@ def list_sections(document: Document) -> list[dict[str, str]]:
     ]
 
 
-@app.post("/api/claims/{claim_id}/reads", operation_id="read_section")
+@app.post(
+    "/api/claims/{claim_id}/reads", operation_id="read_section", dependencies=AGENT
+)
 def read_section(claim_id: str, read: Read, conn: Db) -> dict[str, str]:
     """Read one section of the wording or the manual, recorded on the claim."""
     find_claim(conn, claim_id)
@@ -253,14 +259,18 @@ def read_section(claim_id: str, read: Read, conn: Db) -> dict[str, str]:
     return found
 
 
-@app.post("/api/claims/{claim_id}/payout", operation_id="work_out_payout")
+@app.post(
+    "/api/claims/{claim_id}/payout", operation_id="work_out_payout", dependencies=AGENT
+)
 def work_out_payout(claim_id: str, loss: payout.Loss, conn: Db) -> payout.Payout:
     """Work out the payout on a claim with the payout rules, step by step."""
     policy = db.record(conn, "policy", find_claim(conn, claim_id)["policy_id"])
     return payout.work_out_payout(policy, loss, limit_on(conn, None))
 
 
-@app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
+@app.post(
+    "/api/claims/{claim_id}/start", operation_id="start_claim", dependencies=AGENT
+)
 def start_claim(claim_id: str, conn: Db) -> dict[str, str]:
     """Mark a waiting claim as in progress, on a new thread for the agent."""
     claim_in(conn, claim_id, "waiting")
@@ -270,7 +280,9 @@ def start_claim(claim_id: str, conn: Db) -> dict[str, str]:
     return {"status": "in_progress", "thread_id": thread_id}
 
 
-@app.post("/api/claims/{claim_id}/release", operation_id="release_claim")
+@app.post(
+    "/api/claims/{claim_id}/release", operation_id="release_claim", dependencies=AGENT
+)
 def release_claim(claim_id: str, conn: Db) -> dict[str, str]:
     """Put a failed claim back in the queue, or leave it for a handler."""
     claim_in(conn, claim_id, "in_progress")
@@ -286,7 +298,11 @@ def release_claim(claim_id: str, conn: Db) -> dict[str, str]:
     return {"status": status}
 
 
-@app.post("/api/claims/{claim_id}/decision", operation_id="record_decision")
+@app.post(
+    "/api/claims/{claim_id}/decision",
+    operation_id="record_decision",
+    dependencies=AGENT,
+)
 def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, Any]:
     """Record the decision on a claim in progress; the same decision again is done."""
     claim = find_claim(conn, claim_id, lock=True)
@@ -307,7 +323,9 @@ def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, An
     return claim
 
 
-@app.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
+@app.post(
+    "/api/claims/{claim_id}/payment", operation_id="pay_claim", dependencies=AGENT
+)
 def pay_claim(claim_id: str, payment: Payment, conn: Db) -> dict[str, Any]:
     """Pay the approved payout on a claim once; over the limit it needs sign-off."""
     claim = find_claim(conn, claim_id, lock=True)
@@ -346,7 +364,7 @@ def sign_off(
     return update_claim(conn, claim_id, status="in_progress")
 
 
-@app.get("/api/claims/{claim_id}/thread", operation_id="get_thread")
+@app.get("/api/claims/{claim_id}/thread", operation_id="get_thread", dependencies=AGENT)
 def get_thread(claim_id: str, conn: Db) -> dict[str, Any]:
     """Get where a claim stands, with its thread, any sign-off, evaluation and round."""
     query = (
@@ -368,13 +386,13 @@ def get_thread(claim_id: str, conn: Db) -> dict[str, Any]:
     return dict(found)
 
 
-@app.get("/api/handlers", operation_id="list_handlers")
+@app.get("/api/handlers", operation_id="list_handlers", dependencies=HANDLER)
 def list_handlers(conn: Db) -> list[dict[str, Any]]:
     """List the claims handlers."""
     return list(db.records_of(conn, "handler").values())
 
 
-@app.post("/api/claims/{claim_id}/work", operation_id="record_work")
+@app.post("/api/claims/{claim_id}/work", operation_id="record_work", dependencies=AGENT)
 def record_work(claim_id: str, work: Work, conn: Db) -> dict[str, str]:
     """Record steps the agent took on a claim, with their cost, time and run."""
     find_claim(conn, claim_id)
@@ -389,7 +407,9 @@ def record_work(claim_id: str, work: Work, conn: Db) -> dict[str, str]:
     return {"status": "recorded"}
 
 
-@app.get("/api/claims/{claim_id}/steps", operation_id="list_steps")
+@app.get(
+    "/api/claims/{claim_id}/steps", operation_id="list_steps", dependencies=HANDLER
+)
 def list_steps(claim_id: str, conn: Db) -> list[dict[str, Any]]:
     """List the steps the agent took on a claim, oldest first."""
     find_claim(conn, claim_id)

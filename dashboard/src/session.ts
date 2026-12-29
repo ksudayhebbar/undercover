@@ -44,11 +44,6 @@ export function useAccount(): string | null | undefined {
   return email;
 }
 
-export async function accessToken(): Promise<string> {
-  const { data } = await supabase.auth.getSession();
-  return data.session?.access_token ?? "";
-}
-
 export function listHandlers(): Promise<Handler[]> {
   return getJson<Handler[]>("/api/handlers");
 }

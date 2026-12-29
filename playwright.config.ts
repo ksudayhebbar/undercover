@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { API_KEY } from "./e2e/test";
 
 const BACKEND_URL = "http://127.0.0.1:8100";
 const AGENT_URL = "http://127.0.0.1:8003";
@@ -34,6 +35,7 @@ export default defineConfig({
         UNDERCOVER_DB: "e2e/e2e.db",
         UNDERCOVER_RESET: "1",
         UNDERCOVER_AGENT: AGENT_URL,
+        UNDERCOVER_API_KEY: API_KEY,
         VITE_SUPABASE_URL: AUTH_URL,
         OPENROUTER_API_KEY: "stand-in",
         OPENROUTER_URL: JUDGE_URL,

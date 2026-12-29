@@ -29,7 +29,7 @@ If the agent is stopped partway through a claim, the next dispatch carries it on
 
 ## Signing in
 
-Handlers sign in to the dashboard with their email address and password, and every page needs a signed-in handler. There is no sign-up. Every action a handler takes is recorded as theirs. Only a senior handler, who can sign off payouts over the limit, may sign off a payout, change a setting, start or stop a round of improvement, or approve or reject the improver's proposals. When anyone else looks at one of these, the page says what they can't do and why. Dana Whitfield is our senior handler.
+Handlers sign in to the dashboard with their email address and password, and every page needs a signed-in handler. There is no sign-up. Every action a handler takes is recorded as theirs. The agent proves who it is with an API key of its own, which never stands in for a handler. The backend refuses anyone else. Only a senior handler, who can sign off payouts over the limit, may sign off a payout, change a setting, start or stop a round of improvement, or approve or reject the improver's proposals. When anyone else looks at one of these, the page says what they can't do and why. Dana Whitfield is our senior handler.
 
 ## Checking the agent's work
 

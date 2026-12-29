@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection, func, insert, select, update
 
 from backend import agent_service, configuration, db, scoring, settings
-from backend.auth import SeniorHandler
+from backend.auth import AGENT, HANDLER, SeniorHandler
 from backend.configuration import KEPT, ROLLED_BACK, TESTING
 from backend.db import Db
 from backend.evaluations import (
@@ -231,7 +231,9 @@ def stop_round(
 # What the dashboard reads
 
 
-@router.get("/api/configurations", operation_id="list_configurations")
+@router.get(
+    "/api/configurations", operation_id="list_configurations", dependencies=HANDLER
+)
 def list_configurations(conn: Db) -> list[Row]:
     """List every version of the configuration, newest first, with its scores and what
     it changed."""
@@ -260,7 +262,7 @@ def list_configurations(conn: Db) -> list[Row]:
     return listed[::-1]
 
 
-@router.get("/api/recipes", operation_id="list_recipes")
+@router.get("/api/recipes", operation_id="list_recipes", dependencies=HANDLER)
 def list_recipes(conn: Db) -> list[Row]:
     """List every version of the recipe, newest first, with what it changed."""
     ordered = select(db.recipes).order_by(db.recipes.c.version)
@@ -287,7 +289,7 @@ def shown_proposal(conn: Connection, found: Row) -> Row | None:
     return {**proposal, "from": before, "changes": changes}
 
 
-@router.get("/api/rounds", operation_id="list_rounds")
+@router.get("/api/rounds", operation_id="list_rounds", dependencies=HANDLER)
 def list_rounds(conn: Db) -> list[Row]:
     """List the rounds, newest first, with where each has got to and what it cost."""
     ordered = select(db.rounds).order_by(db.rounds.c.round_id.desc())
@@ -335,7 +337,7 @@ def list_rounds(conn: Db) -> list[Row]:
 # What the agent's service records and the improver asks for
 
 
-@router.post("/api/rounds", operation_id="create_round")
+@router.post("/api/rounds", operation_id="create_round", dependencies=AGENT)
 def create_round(new: NewRound, conn: Db) -> Row:
     """Open a round on the newest recipe and the settings as they are now."""
     going = select(db.rounds.c.round_id).where(db.rounds.c.stage.in_(OPEN))
@@ -354,7 +356,7 @@ def create_round(new: NewRound, conn: Db) -> Row:
     return {"round_id": conn.execute(query).scalar_one()}
 
 
-@router.get("/api/rounds/{round_id}", operation_id="get_round")
+@router.get("/api/rounds/{round_id}", operation_id="get_round", dependencies=AGENT)
 def get_round(round_id: int, conn: Db) -> Row:
     """Get what the improver starts a stretch of work from: its thread and recipe."""
     found = open_round(conn, round_id)
@@ -364,7 +366,11 @@ def get_round(round_id: int, conn: Db) -> Row:
     return {"thread_id": thread_id, "recipe": recipe, "version": found["version"]}
 
 
-@router.post("/api/rounds/{round_id}/evaluations", operation_id="next_evaluation")
+@router.post(
+    "/api/rounds/{round_id}/evaluations",
+    operation_id="next_evaluation",
+    dependencies=AGENT,
+)
 def next_evaluation(round_id: int, conn: Db) -> Row:
     """Create the next evaluation the round needs, for the version under test or else
     the current one, or return none. It is refused when all those still needed are
@@ -392,7 +398,9 @@ def next_evaluation(round_id: int, conn: Db) -> Row:
     return {"run_id": run_id, "agents": agents}
 
 
-@router.get("/api/rounds/{round_id}/results", operation_id="get_results")
+@router.get(
+    "/api/rounds/{round_id}/results", operation_id="get_results", dependencies=AGENT
+)
 def get_results(round_id: int, conn: Db) -> Row:
     """Get what the improver may see. Of the held-out set, that is the scores only."""
     found = open_round(conn, round_id)
@@ -444,7 +452,9 @@ def propose(conn: Connection, found: Row, kind: str, proposal: Row) -> dict[str,
     return {"stage": WAITING[kind]}
 
 
-@router.post("/api/rounds/{round_id}/change", operation_id="propose_change")
+@router.post(
+    "/api/rounds/{round_id}/change", operation_id="propose_change", dependencies=AGENT
+)
 def propose_change(round_id: int, change: Change, conn: Db) -> dict[str, str]:
     """Propose a new version of the configuration, for a handler to approve."""
     found = open_round(conn, round_id)
@@ -463,7 +473,9 @@ def propose_change(round_id: int, change: Change, conn: Db) -> dict[str, str]:
     return propose(conn, found, "change", {**new, "reason": change.reason})
 
 
-@router.post("/api/rounds/{round_id}/recipe", operation_id="propose_recipe")
+@router.post(
+    "/api/rounds/{round_id}/recipe", operation_id="propose_recipe", dependencies=AGENT
+)
 def propose_recipe(round_id: int, new: Recipe, conn: Db) -> dict[str, str]:
     """Propose a new version of the recipe, for a handler to approve."""
     found = open_round(conn, round_id)
@@ -477,7 +489,9 @@ def propose_recipe(round_id: int, new: Recipe, conn: Db) -> dict[str, str]:
     return propose(conn, found, "recipe", new.model_dump())
 
 
-@router.post("/api/rounds/{round_id}/decision", operation_id="record_answer")
+@router.post(
+    "/api/rounds/{round_id}/decision", operation_id="record_answer", dependencies=AGENT
+)
 def record_answer(round_id: int, answer: HandlersAnswer, conn: Db) -> Row:
     """Record a handler's answer to the waiting proposal, and save what they approve."""
     found = open_round(conn, round_id)
@@ -514,7 +528,9 @@ def record_answer(round_id: int, answer: HandlersAnswer, conn: Db) -> Row:
     return {"kind": proposal["kind"], "decision": answer.decision}
 
 
-@router.post("/api/rounds/{round_id}/verdict", operation_id="settle_round")
+@router.post(
+    "/api/rounds/{round_id}/verdict", operation_id="settle_round", dependencies=AGENT
+)
 def settle_round(round_id: int, conn: Db) -> Row:
     """Keep the version under test or roll it back, by our rule."""
     found = open_round(conn, round_id)
@@ -540,7 +556,11 @@ def settle_round(round_id: int, conn: Db) -> Row:
     }
 
 
-@router.post("/api/rounds/{round_id}/work", operation_id="record_improver_work")
+@router.post(
+    "/api/rounds/{round_id}/work",
+    operation_id="record_improver_work",
+    dependencies=AGENT,
+)
 def record_improver_work(round_id: int, work: ImproverWork, conn: Db) -> dict[str, str]:
     """Record what a model call of the improver's cost."""
     found = open_round(conn, round_id)
@@ -548,7 +568,9 @@ def record_improver_work(round_id: int, work: ImproverWork, conn: Db) -> dict[st
     return {"status": "recorded"}
 
 
-@router.post("/api/rounds/{round_id}/finish", operation_id="finish_round")
+@router.post(
+    "/api/rounds/{round_id}/finish", operation_id="finish_round", dependencies=AGENT
+)
 def finish_round(round_id: int, conn: Db) -> dict[str, str]:
     """Finish a round. A version nobody evaluated is rolled back."""
     found = open_round(conn, round_id)
@@ -560,14 +582,16 @@ def finish_round(round_id: int, conn: Db) -> dict[str, str]:
     return {"stage": "finished"}
 
 
-@router.post("/api/rounds/{round_id}/fail", operation_id="fail_round")
+@router.post(
+    "/api/rounds/{round_id}/fail", operation_id="fail_round", dependencies=AGENT
+)
 def fail_round(round_id: int, failure: Failure, conn: Db) -> dict[str, str]:
     """Stop an open round that can't go on, with why."""
     stop(conn, open_round(conn, round_id), failure.note)
     return {"stage": "stopped"}
 
 
-@router.post("/api/runs/stop", operation_id="stop_runs")
+@router.post("/api/runs/stop", operation_id="stop_runs", dependencies=AGENT)
 def stop_runs(conn: Db) -> dict[str, str]:
     """Mark any run or round still being worked as stopped. A round waiting for a
     handler carries on once they answer."""

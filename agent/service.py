@@ -81,6 +81,8 @@ def tidy_up() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+    if not os.getenv("UNDERCOVER_API_KEY"):
+        raise RuntimeError("UNDERCOVER_API_KEY is missing. Add it to .env")
     RUN.take("The agent is starting")
     in_background(tidy_up)
     yield

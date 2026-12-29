@@ -1,5 +1,6 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { signIn } from "./sign-in";
+import { test } from "./test";
 
 async function decide(
   request: APIRequestContext,

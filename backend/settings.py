@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection, insert, select, update
 
 from backend import configuration, db
-from backend.auth import SeniorHandler
+from backend.auth import HANDLER, SeniorHandler
 from backend.db import Db
 
 router = APIRouter()
@@ -33,7 +33,7 @@ def check(name: str, value: float) -> None:
         raise HTTPException(422, "The agents at once must be a whole number from 1")
 
 
-@router.get("/api/settings", operation_id="get_settings")
+@router.get("/api/settings", operation_id="get_settings", dependencies=HANDLER)
 def get_settings(conn: Db) -> dict[str, Any]:
     """Get the settings, their changes, newest first, and the models allowed."""
     newest = select(db.setting_changes).order_by(db.setting_changes.c.id.desc())

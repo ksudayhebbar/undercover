@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import ColumnElement, Connection, func, insert, select, update
 
 from backend import agent_service, configuration, db, judge, scoring
-from backend.auth import Handler
+from backend.auth import AGENT, HANDLER, Handler
 from backend.db import Db
 from backend.runs import Agents, add_run, claims_of, find_run, totals
 
@@ -187,7 +187,7 @@ def ask_for_evaluation(request: EvaluationRequest, _: Handler) -> dict[str, str]
     return agent_service.start("/evaluations", request.model_dump())
 
 
-@router.post("/api/evaluations", operation_id="create_evaluation")
+@router.post("/api/evaluations", operation_id="create_evaluation", dependencies=AGENT)
 def create_evaluation(new: EvaluationRequest, conn: Db) -> dict[str, int]:
     """Create an evaluation of the current version."""
     run_id = add_evaluation(conn, configuration.current(conn), **new.model_dump())
@@ -221,7 +221,7 @@ def add_evaluation(
     return run_id
 
 
-@router.get("/api/evaluations", operation_id="list_evaluations")
+@router.get("/api/evaluations", operation_id="list_evaluations", dependencies=HANDLER)
 def list_evaluations(conn: Db) -> list[dict[str, Any]]:
     """List the evaluations, newest first, with their measures."""
     return [
@@ -230,7 +230,9 @@ def list_evaluations(conn: Db) -> list[dict[str, Any]]:
     ]
 
 
-@router.get("/api/evaluations/{run_id}", operation_id="get_evaluation")
+@router.get(
+    "/api/evaluations/{run_id}", operation_id="get_evaluation", dependencies=HANDLER
+)
 def get_evaluation(run_id: int, conn: Db) -> dict[str, Any]:
     """Get an evaluation with each claim beside the handler's decision."""
     found = evaluations(conn, db.runs.c.run_id == run_id)
@@ -239,7 +241,7 @@ def get_evaluation(run_id: int, conn: Db) -> dict[str, Any]:
     return found[0]
 
 
-@router.post("/api/runs/{run_id}/finish", operation_id="finish_run")
+@router.post("/api/runs/{run_id}/finish", operation_id="finish_run", dependencies=AGENT)
 def finish_run(run_id: int) -> dict[str, str]:
     """Mark a run as finished, once the judge has graded an evaluation's claims. An
     evaluation in a round with claims never started was cut short, so it is stopped."""

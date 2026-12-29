@@ -52,8 +52,10 @@ def backend() -> httpx.Client:
 
 
 def request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
-    """Call the backend and return its response."""
-    return backend().request(method, path, json=body)
+    """Call the backend with our key and return its response. The key is read here
+    because the command line loads .env after its imports."""
+    headers = {"X-API-Key": os.environ["UNDERCOVER_API_KEY"]}
+    return backend().request(method, path, json=body, headers=headers)
 
 
 def call(method: str, path: str, body: dict[str, Any] | None = None) -> Any:

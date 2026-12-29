@@ -1,13 +1,13 @@
 import { useState } from "react";
-import { accessToken } from "./session";
+import { signedInHeader } from "./api";
 
 async function send(path: string, body: unknown, method: string) {
-  const token = await accessToken();
+  const signedIn = await signedInHeader();
   const response = await fetch(path, {
     method,
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
+      ...signedIn,
     },
     body: JSON.stringify(body),
   }).catch(() => undefined);
