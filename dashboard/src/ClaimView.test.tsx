@@ -77,27 +77,10 @@ const signedOff = {
   signed_off_at: "2026-12-18T12:00:00Z",
 };
 
-it("shows a signed-off payout before it is paid", async () => {
-  stubApi({
-    "/api/claims/CLM-1001": {
-      ...detail,
-      claim: { ...detail.claim, status: "in_progress" },
-      sign_off: signedOff,
-      payment: null,
-    },
-  });
-  renderFor(<ClaimView claimId="CLM-1001" />);
-  expect(
-    await screen.findByText(/Signed off by Marcus Oyelaran on Dec 1\d, 2026/),
-  ).toBeDefined();
-  expect(screen.getByText("In progress")).toBeDefined();
-});
-
 it("shows who signed off a payment and when", async () => {
   stubApi({
     "/api/claims/CLM-1001": {
       ...detail,
-      sign_off: signedOff,
       payment: { ...detail.payment, ...signedOff },
     },
   });

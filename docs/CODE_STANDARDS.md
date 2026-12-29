@@ -16,7 +16,7 @@ Keep each to its own job:
 - `agent/harness.py`: works one claim from wherever it stands and puts problems right. It is the only way in to the claim agent
 - `agent/dispatcher.py`: hands a run's claims to the harness, with no model
 - `agent/improver.py`: the improver, which works a round and pauses for a handler. Only it uses `agent/improver_api.py`, so the claim agent has no way to the scores or the handlers' decisions
-- `agent/service.py`: starts runs and rounds, and picks work up after a handler, for the backend
+- `agent/service.py`: starts runs and rounds, and carries a round on after a handler, for the backend
 - `agent/progress.py`: the locks and the saved progress
 
 Write an agent's instructions as goals. The recipe is data the improver follows, so it may be a list of steps.

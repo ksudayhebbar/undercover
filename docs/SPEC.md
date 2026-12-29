@@ -23,7 +23,7 @@ A handler starts a dispatch from the queue page and chooses how many claim agent
 
 A claim that hits a rate limit or a timeout waits and carries on from where it got to. If that keeps happening, it stays in progress for the next dispatch. A claim that fails in any other way goes back in the queue and is tried once more in the same dispatch; a claim that fails twice is left for a handler. One bad claim never stops the dispatch, and no claim is ever decided or paid twice.
 
-When a payout needs a handler's sign-off, the agent stops and waits, keeping everything it has worked out. Once a handler signs off, the agent picks the claim up and pays it, and the payment records who signed off and when. If the agent isn't running at that moment, the next dispatch picks the claim up. A handler can only sign off for now, not reject.
+When a payout needs a handler's sign-off, the agent's work on the claim is done. A handler's sign-off pays the claim at once, whether or not the agent is running, and the payment records who signed off and when. A handler can only sign off for now, not reject.
 
 If the agent is stopped partway through a claim, the next dispatch carries it on from where it got to, and that doesn't count as a new attempt.
 
@@ -58,7 +58,7 @@ The improver can't change the objectives, the noise and tolerance, the spending 
 
 ## Rules
 
-- A payout over the approval limit, a setting that starts at $1,000, needs a senior handler's sign-off. A new limit applies to the decisions recorded after it. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay.
+- A payout over the approval limit, a setting that starts at $1,000, needs a senior handler's sign-off. A new limit applies to the decisions recorded after it. The agent can approve such a claim, but the payment waits until a handler signs off. The system refuses any payment the agent asks for over the limit as it is at that moment, whatever the claim. If the limit drops between a decision and its payment, the claim is left for a handler.
 - A second model checks every claim for instructions hidden in what the customer wrote, before the claim agent reads it. A claim that has one goes to a handler as a referral, with the reason, and the claim agent never sees it. The improver can't change this check or turn it off.
 - Decisions follow the policy wording, and the claims manual where the wording leaves something open.
 - Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them. The improver reads those on the evaluation set, and of the held-out set it sees the scores only.

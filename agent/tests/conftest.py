@@ -12,7 +12,6 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import check, claim, dispatcher, main, progress
 from agent.harness import work_claim
-from backend import agent_service
 from backend.main import app
 from backend.tests.sign_in import AGENT, signed_in, trust
 from backend.tests.stub_judge import stub_judge
@@ -35,7 +34,6 @@ def api(tmp_path, monkeypatch, saver) -> Iterator[TestClient]:
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setattr(main, "RETRY_DELAY", 0)
     monkeypatch.setattr(claim, "RETRY_DELAY", 0)
-    monkeypatch.setattr(agent_service, "resume", lambda _: None)
     monkeypatch.setattr(dispatcher, "RETRY_WAIT", 0)
     monkeypatch.setattr(check, "checker", PassingChecker)
     trust(monkeypatch)

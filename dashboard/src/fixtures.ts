@@ -73,7 +73,6 @@ export const detail: ClaimDetail = {
     policy_section: "Section 3, Trip Delay",
     decided_at: "2026-12-18T04:35:10Z",
   },
-  sign_off: null,
   payment: {
     amount: 420,
     signed_off_by: null,

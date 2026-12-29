@@ -77,7 +77,9 @@ def test_a_decision_made_just_before_a_stop_is_not_made_again(api, monkeypatch, 
     found = api.get("/api/claims/CLM-1003").json()
     assert found["decision"] == decision
     assert found["payment"]["amount"] == payout
-    assert contents(api, "CLM-1003").count(f"pay: paid ${payout:,.2f}") == 1
+    by_the_agent = int(payout <= 1000)
+    paid = contents(api, "CLM-1003").count(f"pay: paid ${payout:,.2f}")
+    assert paid == by_the_agent
 
 
 def test_a_failed_claim_starts_afresh(api, saver, capsys):
@@ -93,14 +95,6 @@ def test_a_claim_that_fails_twice_is_left_for_a_handler(api):
     models = factory(*(BrokenModel(messages=iter([])) for _ in range(2)))
     assert work_alone("CLM-1001", models) == "CLM-1001: needs handler"
     assert stored("CLM-1001") == (2, None)
-
-
-def test_a_claim_signed_off_while_the_agent_was_away_is_paid(api, monkeypatch):
-    work_alone("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
-    api.post("/api/claims/CLM-1003/sign-off")
-    monkeypatch.setattr(cli, "claim_model", replies)
-    cli.main(["CLM-1003"])
-    assert api.get("/api/claims/CLM-1003").json()["payment"]["amount"] == 3750
 
 
 def test_a_claim_held_elsewhere_is_left_alone(api, monkeypatch):

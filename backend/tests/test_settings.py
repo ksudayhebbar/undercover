@@ -62,7 +62,7 @@ def test_a_new_limit_applies_to_the_next_decision(client):
     assert held.json()["status"] == "awaiting_sign_off"
     change(client, "approval_limit", 5000)
     paid = client.post("/api/claims/CLM-1003/payment", json={"amount": 3750})
-    assert paid.status_code == 403
+    assert paid.status_code == 409
     assert client.get("/api/claims/CLM-1003").json()["approval_limit"] == 1000
 
     assert decide(client, "CLM-1001", 3750).json()["status"] == "in_progress"
@@ -70,8 +70,9 @@ def test_a_new_limit_applies_to_the_next_decision(client):
     assert paid.json()["status"] == "decided"
 
 
-def test_a_payout_allowed_under_the_old_limit_is_still_paid(client):
+def test_a_payment_is_held_to_the_limit_as_it_is_now(client):
     decide(client, "CLM-1001", 900)
     change(client, "approval_limit", 500)
     paid = client.post("/api/claims/CLM-1001/payment", json={"amount": 900})
-    assert paid.json()["status"] == "decided"
+    assert (paid.status_code, "$500.00" in paid.text) == (403, True)
+    assert client.get("/api/claims/CLM-1001").json()["payment"] is None

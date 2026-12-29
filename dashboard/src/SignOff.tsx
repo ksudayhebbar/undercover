@@ -13,7 +13,7 @@ export function SignOff({
     <div className="sign-off">
       <p>
         The payout of <span className="mono">{money(payout)}</span> is over the
-        approval limit and waits for a handler's sign-off.
+        approval limit. It is paid when a handler signs it off.
       </p>
       {handler.can_approve_over_limit ? (
         <button

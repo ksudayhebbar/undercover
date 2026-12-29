@@ -3,7 +3,6 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import agent_service
 from backend.main import app
 from backend.tests.sign_in import AGENT, signed_in, trust
 from backend.tests.stub_judge import stub_judge
@@ -15,7 +14,6 @@ def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
     signed in and the agent's key."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "test.db"))
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.setattr(agent_service, "resume", lambda _: None)
     trust(monkeypatch)
     stub_judge(monkeypatch)
     monkeypatch.delenv("MODEL_NAME", raising=False)

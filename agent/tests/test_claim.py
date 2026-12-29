@@ -8,7 +8,7 @@ import httpx
 import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from agent import claim, main
 from agent import tracing as agent_tracing
@@ -24,7 +24,7 @@ from agent.tests.conftest import (
 from agent.tracing import tracing
 from backend import db
 
-JOB = claim.Job("CLM-1001", "CLM-1001-test", None, None)
+JOB = claim.Job("CLM-1001", "CLM-1001-test", None)
 
 
 def detail(api, claim_id):
@@ -54,7 +54,44 @@ def test_over_the_limit_waits_unpaid(api, saver):
     assert result == "CLM-1003: approve $3,750.00, awaiting sign off"
     assert detail(api, "CLM-1003")["payment"] is None
     graph = claim.build_graph(JOB, replies(), saver)
-    assert graph.get_state(thread_of(saver)).next == ("approval",)
+    assert graph.get_state(thread_of(saver)).next == ()
+
+
+def test_an_agent_back_after_a_sign_off_makes_no_payment(api, monkeypatch):
+    work_alone("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
+    api.post("/api/claims/CLM-1003/sign-off")
+    paid = detail(api, "CLM-1003")["payment"]
+    calls, real = [], main.request
+
+    def watched(method, path, body=None):
+        calls.append(path)
+        return real(method, path, body)
+
+    monkeypatch.setattr(main, "request", watched)
+    result = work_alone("CLM-1003", factory())
+    assert result == "CLM-1003: approve $3,750.00, decided"
+    assert calls
+    assert not [path for path in calls if path.endswith("/payment")]
+    assert detail(api, "CLM-1003")["payment"] == paid
+
+
+def test_a_limit_lowered_before_the_payment_leaves_the_claim_for_a_handler(api):
+    script = list(decide("CLM-1001").messages)
+    with pytest.raises(KeyboardInterrupt):
+        work_alone("CLM-1001", factory(StoppingModel(messages=iter(script[:3]))))
+    api.post(
+        "/api/claims/CLM-1001/decision",
+        json={
+            "decision": "approve",
+            "payout": 420,
+            "reason": "The reason.",
+            "policy_section": "Section 3",
+        },
+    )
+    api.put("/api/settings/approval_limit", json={"value": 400})
+    result = work_alone("CLM-1001", factory(replies(script[3])))
+    assert result == "CLM-1001: approve $420.00, needs handler"
+    assert detail(api, "CLM-1001")["payment"] is None
 
 
 def test_decline(api):
@@ -180,17 +217,6 @@ def test_cost_and_time_are_recorded_with_no_run(api):
     assert sum(row.input_tokens for row in rows) == 400
     assert sum(row.output_tokens for row in rows) == 40
     assert all(row.seconds > 0 for row in rows)
-
-
-def test_the_wait_for_a_sign_off_is_not_counted(api, monkeypatch):
-    clock = [0.0]
-    monkeypatch.setattr(claim.time, "perf_counter", lambda: clock[0])
-    work_alone("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
-    clock[0] += 3600
-    api.post("/api/claims/CLM-1003/sign-off")
-    assert work_alone("CLM-1003", replies).endswith("decided")
-    with db.engine().connect() as conn:
-        assert conn.scalar(select(func.sum(db.work.c.seconds))) == 0
 
 
 def test_instructions_come_from_the_backend(api, saver):

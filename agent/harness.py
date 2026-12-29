@@ -49,7 +49,6 @@ def work_claim(claim_id: str, run_id: int | None, make_model: ModelFactory) -> s
             job = claim.Job(
                 claim_id,
                 thread["thread_id"],
-                thread["signed_off_by"],
                 run_id,
                 thread["round_id"],
             )

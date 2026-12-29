@@ -25,11 +25,6 @@ def notify(path: str) -> None:
         logger.warning("The agent did not hear %s: %s", path, error)
 
 
-def resume(claim_id: str) -> None:
-    """Ask the agent to pick a claim up. If it can't, the next dispatch does."""
-    notify(f"/claims/{claim_id}/resume")
-
-
 def start(path: str, body: dict[str, Any]) -> dict[str, str]:
     """Ask the agent to start some work, or raise its refusal."""
     try:

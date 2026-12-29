@@ -39,10 +39,10 @@ When you say start, I copy this to `docs/PLAN_SECURE.md`, then build, tick off a
 ## Phase 3: The agent's own API, and a sign-off that pays
 
 - `GET /api/agent/openapi.json`, generated from the app's routes, with exactly the eight operations
-- [ ] pytest: the exact operations, no `servers`, no key parameter and no optional inputs
-- [ ] pytest: a payment over the limit gets a 403 naming the limit, even on a claim never approved
-- [ ] pytest: a sign-off pays once with the agent's service down; working that claim again makes no payment call
-- [ ] Playwright: Dana signs off a payout and the claim shows as paid
+- [x] pytest: the exact operations, no `servers`, no key parameter and no optional inputs
+- [x] pytest: a payment over the limit gets a 403 naming the limit, even on a claim never approved
+- [x] pytest: a sign-off pays once with the agent's service down; working that claim again makes no payment call
+- [x] Playwright: Dana signs off a payout and the claim shows as paid
 
 ## Phase 4: Ready for Lambda
 

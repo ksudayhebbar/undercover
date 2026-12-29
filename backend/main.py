@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import Any, Literal
 from uuid import uuid4
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import (
     Connection,
@@ -21,9 +21,10 @@ from sqlalchemy import (
 )
 
 from backend import (
-    agent_service,
+    agent_api,
     configuration,
     db,
+    documents,
     evaluations,
     improvement,
     payout,
@@ -34,9 +35,6 @@ from backend.auth import AGENT, EITHER, HANDLER, SeniorHandler
 from backend.db import Db
 
 MAX_ATTEMPTS = 2
-DOCUMENTS = {"wording": "policy_wording.md", "manual": "claims_manual.md"}
-DOCUMENT_NAMES = {"wording": "Policy wording", "manual": "Claims manual"}
-Document = Literal["wording", "manual"]
 
 
 @asynccontextmanager
@@ -47,6 +45,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)
+app.include_router(agent_api.router)
 app.include_router(runs.router)
 app.include_router(evaluations.router)
 app.include_router(configuration.router)
@@ -71,7 +70,7 @@ class Step(BaseModel):
 
 
 class Read(BaseModel):
-    document: Document
+    document: documents.Name
     section: str
 
 
@@ -219,15 +218,37 @@ def claim_so_far(conn: Connection, claim_id: str) -> dict[str, Any]:
     return {"claim": claim_from(found), "run_id": found["run_id"], **made}
 
 
-def sections(document: Document) -> dict[str, dict[str, str]]:
-    """Split a document into its numbered sections, keyed by number."""
-    text = (db.DATA / DOCUMENTS[document]).read_text(encoding="utf-8")
-    found = {}
-    for part in text.split("\n## ")[1:]:
-        heading, _, body = part.partition("\n")
-        number, _, title = heading.partition(". ")
-        found[number] = {"section": number, "title": title, "text": body.strip()}
-    return found
+@app.get("/api/policies/{policy_id}", operation_id="get_policy", dependencies=AGENT)
+def get_policy(policy_id: str, conn: Db) -> dict[str, Any]:
+    """Get a customer's policy, with its plan's limits and any add-ons."""
+    policy = db.record(conn, "policy", policy_id)
+    if not policy:
+        raise HTTPException(404, f"No policy {policy_id}")
+    add_ons = db.records_of(conn, "add_on")
+    return {
+        "policy": policy,
+        "plan": db.record(conn, "plan", policy["plan"]),
+        "add_ons": [add_ons[name] for name in policy["add_ons"]],
+    }
+
+
+@app.get(
+    "/api/customers/{customer_id}/claims",
+    operation_id="get_claim_history",
+    dependencies=AGENT,
+)
+def get_claim_history(customer_id: str, conn: Db) -> list[dict[str, Any]]:
+    """Get a customer's earlier claims, with the date and outcome of each."""
+    customer = db.record(conn, "customer", customer_id)
+    if not customer:
+        raise HTTPException(404, f"No customer {customer_id}")
+    return customer["previous_claims"]
+
+
+@app.get("/api/documents/search", operation_id="search_documents", dependencies=AGENT)
+def search_documents(query: str) -> list[dict[str, str]]:
+    """Search the policy wording and the claims manual for the sections on a topic."""
+    return documents.search(query)
 
 
 @app.get(
@@ -235,11 +256,11 @@ def sections(document: Document) -> dict[str, dict[str, str]]:
     operation_id="list_sections",
     dependencies=AGENT,
 )
-def list_sections(document: Document) -> list[dict[str, str]]:
+def list_sections(document: documents.Name) -> list[dict[str, str]]:
     """List the numbered sections of the policy wording or the claims manual."""
     return [
         {"section": s["section"], "title": s["title"]}
-        for s in sections(document).values()
+        for s in documents.sections(document).values()
     ]
 
 
@@ -249,10 +270,10 @@ def list_sections(document: Document) -> list[dict[str, str]]:
 def read_section(claim_id: str, read: Read, conn: Db) -> dict[str, str]:
     """Read one section of the wording or the manual, recorded on the claim."""
     find_claim(conn, claim_id)
-    found = sections(read.document).get(read.section)
+    found = documents.sections(read.document).get(read.section)
     if not found:
         raise HTTPException(404, f"No section {read.section} in the {read.document}")
-    content = f"{DOCUMENT_NAMES[read.document]} {read.section}. {found['title']}"
+    content = f"{documents.TITLES[read.document]} {read.section}. {found['title']}"
     conn.execute(
         insert(db.steps).values(claim_id=claim_id, kind="read", content=content)
     )
@@ -260,9 +281,9 @@ def read_section(claim_id: str, read: Read, conn: Db) -> dict[str, str]:
 
 
 @app.post(
-    "/api/claims/{claim_id}/payout", operation_id="work_out_payout", dependencies=AGENT
+    "/api/claims/{claim_id}/payout", operation_id="calculate_payout", dependencies=AGENT
 )
-def work_out_payout(claim_id: str, loss: payout.Loss, conn: Db) -> payout.Payout:
+def calculate_payout(claim_id: str, loss: payout.Loss, conn: Db) -> payout.Payout:
     """Work out the payout on a claim with the payout rules, step by step."""
     policy = db.record(conn, "policy", find_claim(conn, claim_id)["policy_id"])
     return payout.work_out_payout(policy, loss, limit_on(conn, None))
@@ -327,46 +348,46 @@ def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, An
     "/api/claims/{claim_id}/payment", operation_id="pay_claim", dependencies=AGENT
 )
 def pay_claim(claim_id: str, payment: Payment, conn: Db) -> dict[str, Any]:
-    """Pay the approved payout on a claim once; over the limit it needs sign-off."""
+    """Pay the approved payout on a claim once, up to the approval limit."""
+    limit = limit_on(conn, None)
+    if payment.amount > limit:
+        problem = f"A payment over the approval limit of ${limit:,.2f}"
+        raise HTTPException(403, f"{problem} needs a handler's sign-off")
     claim = find_claim(conn, claim_id, lock=True)
     found = claim_so_far(conn, claim_id)
-    decision, signed = found["decision"], found["sign_off"]
+    decision = found["decision"]
     if not decision or decision["decision"] != "approve":
         raise HTTPException(409, f"Claim {claim_id} has no approval to pay")
     if payment.amount != decision["payout"]:
         raise HTTPException(400, f"The approved payout is {decision['payout']:.2f}")
     if found["payment"]:
         return claim
-    if not signed and payment.amount > decision["approval_limit"]:
-        raise HTTPException(403, "This payout is over the limit and needs sign-off")
     require_status(claim, "in_progress")
-    values = {**(signed or {}), "claim_id": claim_id, "amount": payment.amount}
-    conn.execute(insert(db.payments).values(values))
+    conn.execute(insert(db.payments).values(claim_id=claim_id, amount=payment.amount))
     return update_claim(conn, claim_id, status="decided")
 
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
-def sign_off(
-    claim_id: str, handler: SeniorHandler, conn: Db, background: BackgroundTasks
-) -> dict[str, Any]:
-    """Sign off a payout over the limit as the handler, for the agent to pay."""
+def sign_off(claim_id: str, handler: SeniorHandler, conn: Db) -> dict[str, Any]:
+    """Sign off a payout over the limit as the signed-in handler, and pay it."""
     claim_in(conn, claim_id, "awaiting_sign_off")
     copy = select(db.claims.c.run_id).where(db.claims.c.claim_id == claim_id)
     if conn.scalar(copy) is not None:
         raise HTTPException(409, f"{claim_id} is part of an evaluation")
-    conn.execute(
-        insert(db.sign_offs).values(
-            claim_id=claim_id, signed_off_by=handler["handler_id"]
-        )
-    )
-    # Runs after the sign-off is committed and the response is sent
-    background.add_task(agent_service.resume, claim_id)
-    return update_claim(conn, claim_id, status="in_progress")
+    signed = {
+        "claim_id": claim_id,
+        "signed_off_by": handler["handler_id"],
+        "signed_off_at": db.now(),
+    }
+    conn.execute(insert(db.sign_offs).values(**signed))
+    payout = claim_so_far(conn, claim_id)["decision"]["payout"]
+    conn.execute(insert(db.payments).values(**signed, amount=payout))
+    return update_claim(conn, claim_id, status="decided")
 
 
 @app.get("/api/claims/{claim_id}/thread", operation_id="get_thread", dependencies=AGENT)
 def get_thread(claim_id: str, conn: Db) -> dict[str, Any]:
-    """Get where a claim stands, with its thread, any sign-off, evaluation and round."""
+    """Get where a claim stands, with its thread and any evaluation and round."""
     query = (
         select(
             db.claims.c.claim_id,
@@ -374,10 +395,8 @@ def get_thread(claim_id: str, conn: Db) -> dict[str, Any]:
             db.claims.c.thread_id,
             db.claims.c.run_id,
             db.runs.c.round_id,
-            db.sign_offs.c.signed_off_by,
         )
         .outerjoin(db.runs, db.runs.c.run_id == db.claims.c.run_id)
-        .outerjoin(db.sign_offs, db.sign_offs.c.claim_id == db.claims.c.claim_id)
         .where(db.claims.c.claim_id == claim_id)
     )
     found = conn.execute(query).mappings().first()

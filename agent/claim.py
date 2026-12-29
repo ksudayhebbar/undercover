@@ -22,7 +22,7 @@ from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolInvocationError
-from langgraph.types import Command, RetryPolicy, interrupt
+from langgraph.types import RetryPolicy
 from pydantic import BaseModel, Field
 
 from agent import check
@@ -166,7 +166,6 @@ class ClaimState(TypedDict):
     model_calls: int
     payout: float
     status: NotRequired[str]
-    approved_by: NotRequired[str]
 
 
 class TooManyModelCalls(Exception):
@@ -175,12 +174,10 @@ class TooManyModelCalls(Exception):
 
 @dataclass(frozen=True)
 class Job:
-    """A claim to work: its thread, any sign-off, and the run and round it is part
-    of."""
+    """A claim to work: its thread, and the run and round it is part of."""
 
     claim_id: str
     thread_id: str
-    signed_off_by: str | None
     run_id: int | None
     round_id: int | None = None
 
@@ -235,22 +232,15 @@ def after_agent(state: ClaimState) -> str:
 
 
 def after_tools(state: ClaimState) -> str:
-    """Carry on until there is a decision, then do what the backend says is next."""
+    """Carry on until there is a decision, then pay what needs no sign-off. The backend
+    pays the rest when a handler signs off."""
     match state.get("status"):
         case None:
             return "agent"
-        case "awaiting_sign_off":
-            return "approval"
         case "in_progress":
             return "pay"
         case _:
             return END
-
-
-def approval(state: ClaimState) -> dict[str, str]:
-    """Wait for a handler to sign off the payout."""
-    answer = interrupt({"claim_id": state["claim_id"], "payout": state["payout"]})
-    return {"approved_by": answer["handler"]}
 
 
 def build_graph(
@@ -323,16 +313,12 @@ def build_graph(
     builder.add_node("security_check", security_check, retry_policy=dropped)
     builder.add_node("agent", agent, retry_policy=failed)
     builder.add_node("tools", tools, retry_policy=dropped)
-    builder.add_node("approval", approval)
     builder.add_node("pay", pay, retry_policy=dropped)
 
     builder.add_edge(START, "security_check")
     builder.add_conditional_edges("security_check", after_check, ["agent", END])
     builder.add_conditional_edges("agent", after_agent, ["tools", END])
-    builder.add_conditional_edges(
-        "tools", after_tools, ["agent", "approval", "pay", END]
-    )
-    builder.add_edge("approval", "pay")
+    builder.add_conditional_edges("tools", after_tools, ["agent", "pay", END])
     builder.add_edge("pay", END)
     return builder.compile(checkpointer=checkpointer)
 
@@ -369,12 +355,7 @@ def work(
             "callbacks": callbacks,
             "metadata": {"langfuse_tags": tags},
         }
-        saved = graph.get_state(config)
-        if not saved.created_at:
-            step = beginning(job.claim_id, instructions)
-        elif saved.interrupts:
-            step = Command(resume={"handler": job.signed_off_by})
-        else:
-            step = None
+        started = graph.get_state(config).created_at
+        step = None if started else beginning(job.claim_id, instructions)
         result = graph.invoke(step, config, durability="sync")
     return result["messages"][-1].text

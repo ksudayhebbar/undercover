@@ -20,7 +20,7 @@ function PaymentLine({
   decision,
   detail,
 }: Readonly<{ decision: Decision; detail: ClaimDetail }>) {
-  const { payment, claim, run_id, sign_off } = detail;
+  const { payment, claim, run_id } = detail;
   const nameOf = useHandlerName();
   if (payment) {
     return (
@@ -38,14 +38,6 @@ function PaymentLine({
   }
   if (claim.status === "awaiting_sign_off") {
     return <SignOff claimId={claim.claim_id} payout={decision.payout} />;
-  }
-  if (sign_off) {
-    return (
-      <p>
-        Signed off by {nameOf(sign_off.signed_off_by)} on{" "}
-        {time(sign_off.signed_off_at)}. The payment is on its way.
-      </p>
-    );
   }
   return <p>Not paid yet</p>;
 }

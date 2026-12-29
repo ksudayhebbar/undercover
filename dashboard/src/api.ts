@@ -36,11 +36,6 @@ export interface Decision {
   decided_at: string;
 }
 
-export interface SignedOff {
-  signed_off_by: string;
-  signed_off_at: string;
-}
-
 export interface Payment {
   amount: number;
   signed_off_by: string | null;
@@ -84,7 +79,6 @@ export interface ClaimDetail {
   approval_limit: number;
   run_id: number | null;
   decision: Decision | null;
-  sign_off: SignedOff | null;
   payment: Payment | null;
 }
 

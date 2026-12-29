@@ -1,10 +1,6 @@
-import httpx
 import pytest
 
-from backend import agent_service
 from backend.tests.sign_in import signed_in
-
-RESUME = agent_service.resume
 
 APPROVE = {"decision": "approve", "reason": "Covered.", "policy_section": "Section 3"}
 
@@ -54,60 +50,34 @@ def sign_off(client, claim_id="CLM-1003", **request):
     return client.post(f"/api/claims/{claim_id}/sign-off", **request)
 
 
-def pay(client, amount=3750):
-    return client.post("/api/claims/CLM-1003/payment", json={"amount": amount})
-
-
-def test_a_sign_off_lets_the_agent_pay(client):
+def test_a_sign_off_pays_the_claim_once(client):
     decide(client, "CLM-1003", 3750)
-    assert sign_off(client).json()["status"] == "in_progress"
+    assert sign_off(client).json()["status"] == "decided"
     detail = client.get("/api/claims/CLM-1003").json()
-    assert detail["payment"] is None
-    assert detail["sign_off"]["signed_off_by"] == "HND-01"
+    paid = detail["payment"]
+    assert (paid["amount"], paid["signed_off_by"]) == (3750, "HND-01")
+    assert paid["signed_off_at"] == detail["sign_off"]["signed_off_at"]
     assert sign_off(client).status_code == 409
-    assert pay(client).json()["status"] == "decided"
-    payment = client.get("/api/claims/CLM-1003").json()["payment"]
-    assert (payment["amount"], payment["signed_off_by"]) == (3750, "HND-01")
-    assert payment["signed_off_at"] == detail["sign_off"]["signed_off_at"]
+    assert client.get("/api/claims/CLM-1003").json()["payment"] == paid
+
+
+@pytest.mark.parametrize("claim_id", ["CLM-1003", "CLM-9999"])
+def test_a_payment_over_the_limit_is_refused_before_we_look_at_the_claim(
+    client, claim_id
+):
+    paid = client.post(f"/api/claims/{claim_id}/payment", json={"amount": 1000.01})
+    assert paid.status_code == 403
+    assert "$1,000.00" in paid.json()["detail"]
 
 
 def test_the_thread_says_where_a_claim_stands(client):
     before = client.get("/api/claims/CLM-1003/thread").json()
     assert (before["status"], before["thread_id"]) == ("waiting", None)
     decide(client, "CLM-1003", 3750)
-    sign_off(client)
     found = client.get("/api/claims/CLM-1003/thread").json()
-    assert (found["status"], found["signed_off_by"]) == ("in_progress", "HND-01")
+    assert found["status"] == "awaiting_sign_off"
     assert found["thread_id"].startswith("CLM-1003-")
     assert client.get("/api/claims/CLM-9999/thread").status_code == 404
-
-
-def test_the_agent_is_called_once_the_sign_off_is_saved(client, monkeypatch):
-    calls = []
-
-    def post(url, json, timeout):
-        saved = client.get("/api/claims/CLM-1003").json()
-        calls.append((url, saved["claim"]["status"]))
-        return httpx.Response(202, request=httpx.Request("POST", url))
-
-    monkeypatch.setattr(agent_service, "resume", RESUME)
-    monkeypatch.setattr(agent_service.httpx, "post", post)
-    monkeypatch.setenv("UNDERCOVER_AGENT", "http://agent.test")
-    decide(client, "CLM-1003", 3750)
-    sign_off(client)
-    assert calls == [("http://agent.test/claims/CLM-1003/resume", "in_progress")]
-
-
-def test_the_sign_off_stands_when_the_agent_is_away(client, monkeypatch, caplog):
-    def post(url, json, timeout):
-        raise httpx.ConnectError("no answer")
-
-    monkeypatch.setattr(agent_service, "resume", RESUME)
-    monkeypatch.setattr(agent_service.httpx, "post", post)
-    decide(client, "CLM-1003", 3750)
-    assert sign_off(client).status_code == 200
-    assert "did not hear /claims/CLM-1003/resume" in caplog.text
-    assert status(client, "CLM-1003") == "in_progress"
 
 
 def test_only_a_senior_handler_signs_off(client):

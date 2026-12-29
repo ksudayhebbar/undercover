@@ -1,4 +1,4 @@
-"""The agent's service: starts runs and rounds, and picks work up after a handler."""
+"""The agent's service: starts runs and rounds, and carries a round on once answered."""
 
 import os
 import time
@@ -8,12 +8,11 @@ from threading import Lock, Thread
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from agent import improver, improver_api, progress, tracing
 from agent.dispatcher import work_run
-from agent.harness import work_claim
 from agent.main import (
     BackendError,
     call,
@@ -172,16 +171,4 @@ def answer(round_id: int, request: HandlersAnswer) -> dict[str, str]:
 def stop_round(round_id: int) -> dict[str, str]:
     """Start no more claims or model calls for a round the backend has stopped."""
     stopped_rounds.add(round_id)
-    return {"status": "accepted"}
-
-
-def resume(claim_id: str) -> None:
-    print(work_claim(claim_id, None, claim_model), flush=True)
-    tracing.flush()
-
-
-@app.post("/claims/{claim_id}/resume", operation_id="resume_claim", status_code=202)
-def resume_claim(claim_id: str, background: BackgroundTasks) -> dict[str, str]:
-    """Pick a claim up from where the agent stopped, in the background."""
-    background.add_task(resume, claim_id)
     return {"status": "accepted"}
