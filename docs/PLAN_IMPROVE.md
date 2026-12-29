@@ -34,8 +34,8 @@ Six phases, in the order the brief asks for: sign-in first, so that every later 
 These are the steps in "Setting up for the product" at the end of `labs/week2day5.ipynb`. I can build and test everything without them, but not run the live checks in phase 6.
 
 - [ ] The three handlers are users in Supabase Auth, with one password, and sign-ups are off
-- [ ] `.env` has `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and `HANDLER_PASSWORD` (it doesn't yet)
-- [ ] The OpenRouter key has credit and a credit limit, such as $5
+- [x] `.env` has `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and `HANDLER_PASSWORD`
+- [x] The OpenRouter key has credit and a credit limit, such as $5
 
 ## Phase 1: Handlers sign in
 

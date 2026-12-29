@@ -62,7 +62,7 @@ When you say start, I copy this to `docs/PLAN_SECURE.md`, then build, tick off a
 - [ ] Dana signs off a held payout and it is paid once
 - [ ] An evaluation of the evaluation set's tiny five flags none
 - [ ] The open checks in `PLAN_IMPROVE.md` and `PLAN_SWARM.md`, if you agree
-- [ ] SPEC, TECH_STACK (with a Deployment section), PROCESS, CODE_STANDARDS, STATUS and `data/README.md` are up to date
+- [x] SPEC, TECH_STACK (with a Deployment section), PROCESS, CODE_STANDARDS, STATUS and `data/README.md` are up to date
 - [ ] `npm run check` is green with `.env` moved aside, and I report what the live runs spent
 
 ## Risks
