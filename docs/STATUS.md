@@ -27,6 +27,7 @@ The security changes are being built to `docs/PLAN_SECURE.md`.
 - Payout rules: `backend/payout.py`, through `calculate_payout`. The approval limit is a setting, seeded from `data/company.json`.
 - Tracing: `agent/tracing.py` traces each claim in Langfuse, in a session named after its thread and tagged with its run, such as `run-3`, and with its round if it has one. The improver's work is in one session for each round, tagged such as `round-1`. It traces when the `LANGFUSE_` keys are set.
 - `dashboard/`: a sign-in page, which every other page needs, with the handler's name and Sign out in the header; the queue page, where a handler starts a dispatch and sees its claims, cost, time and summary above the claims queue; the scoreboard, where a handler starts an evaluation and opens one to its claims beside the handlers' decisions; a page for each claim, with the decision, the agent's steps, the sign-off and the claim's details; the Configuration page, with every version and what it changed; the Improvement page, where a senior handler starts and stops a round and decides on the improver's proposals, with the rounds so far, a chart of the scores and the recipe's versions; and the Settings page, which also sets light or dark. Pages refresh every 2 seconds, and a claim's details every second.
+- Deployment: the app is ready for AWS Lambda, as `docs/TECH_STACK.md` describes, and isn't deployed. The package is about 20 MB zipped.
 - `e2e/`: Playwright tests of the queue, a dispatch, an evaluation, a decided claim, a sign-off, the configuration, a changed setting, the theme and an approved proposal, against a fresh backend on port 8100, a dashboard on port 5180 and stand-ins for the agent's service on port 8003, for Supabase Auth on port 8004 and for the judge on port 8005.
 
 ## Running it
@@ -45,4 +46,5 @@ The security changes are being built to `docs/PLAN_SECURE.md`.
 - A step that runs again after a crash can show twice in a claim's steps
 - `npm run seed` starts again from `data/`, and empties the scoreboard. Stop `npm run dev` first
 - Reseed a database made by an earlier build
+- `npm run build` builds the dashboard into `dashboard/dist`. Then `uv run --env-file .env -m uvicorn backend.main:app` serves the whole app at http://127.0.0.1:8000. FastAPI's `/docs` page is off while that folder exists
 - `npm run check` runs every check

@@ -5,10 +5,11 @@
 `npm run check` runs every check:
 
 - Python: ruff (lint and format), pyright, and pytest with 80% coverage
+- The backend's import with only the `server` dependency group, in a temporary environment
 - TypeScript: ESLint, Prettier, tsc, and vitest with 80% coverage
 - Playwright end-to-end tests
 
-The checks run on SQLite and need no `.env` and no network.
+The checks run on SQLite and need no `.env`. They need no network, once uv has the server group's packages in its cache.
 
 The pre-commit hook runs the format, lint, type and unit test checks on every commit.
 

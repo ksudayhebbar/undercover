@@ -68,7 +68,7 @@ def test_reset_reseeds(client, monkeypatch):
 def test_database_url_selects_postgres(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/postgres")
     assert db.url() == "postgresql+psycopg://user:pass@host:5432/postgres"
-    engine = db.engine_for.__wrapped__(db.url())
+    engine = db.engine_for.__wrapped__(db.url(), on_lambda=False)
     assert engine.dialect.name == "postgresql"
     assert isinstance(engine.pool, QueuePool)
     assert engine.pool.size() == 4

@@ -9,6 +9,8 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from mangum import Mangum
 from pydantic import BaseModel, Field
 from sqlalchemy import (
     Connection,
@@ -19,6 +21,7 @@ from sqlalchemy import (
     tuple_,
     update,
 )
+from starlette.convertors import Convertor, register_url_convertor
 
 from backend import (
     agent_api,
@@ -34,17 +37,40 @@ from backend import (
 from backend.auth import AGENT, EITHER, HANDLER, SeniorHandler
 from backend.db import Db
 
+DASHBOARD = db.ROOT / "dashboard" / "dist"
+
 MAX_ATTEMPTS = 2
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    app.state.slots = Semaphore(db.POOL_SIZE)
+    app.state.slots = Semaphore(db.POOL_SIZE)  # one for each event loop
     db.init(reset=os.getenv("UNDERCOVER_RESET") == "1")
     yield
 
 
-app = FastAPI(title="UnderCover", lifespan=lifespan)
+class PagePath(Convertor[str]):
+    """Matches any path but the API's."""
+
+    regex = r"(?!api(?:/|$)).*"
+
+    def convert(self, value: str) -> str:
+        return value
+
+    def to_string(self, value: str) -> str:
+        return value
+
+
+register_url_convertor("page", PagePath())
+
+# FastAPI's own pages give way to the dashboard's
+app = FastAPI(
+    title="UnderCover",
+    lifespan=lifespan,
+    openapi_url=None if DASHBOARD.is_dir() else "/openapi.json",
+)
+# Lambda never runs the lifespan
+app.state.slots = Semaphore(db.POOL_SIZE)
 app.include_router(agent_api.router)
 app.include_router(runs.router)
 app.include_router(evaluations.router)
@@ -436,3 +462,18 @@ def list_steps(claim_id: str, conn: Db) -> list[dict[str, Any]]:
         select(db.steps).where(db.steps.c.claim_id == claim_id).order_by(db.steps.c.id)
     )
     return [dict(found) for found in rows.mappings()]
+
+
+@app.get("/{path:page}", operation_id="get_page", include_in_schema=False)
+def get_page(path: str) -> FileResponse:
+    """Serve the dashboard's build: a file at its own path, or else the dashboard."""
+    if not DASHBOARD.is_dir():
+        raise HTTPException(404, "Not Found")
+    file = (DASHBOARD / path).resolve()
+    if file.is_file() and file.is_relative_to(DASHBOARD.resolve()):
+        return FileResponse(file)
+    return FileResponse(DASHBOARD / "index.html")
+
+
+# Seeding is left to npm run seed: nothing on Lambda creates the tables
+handler = Mangum(app, lifespan="off")

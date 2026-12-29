@@ -100,14 +100,14 @@ def answer(client, method, path, headers):
     return client.request(method, path, headers=headers).status_code
 
 
-def test_every_route_but_health_says_who_may_call_it(client):
+def test_every_api_route_but_health_says_who_may_call_it(client):
     open_routes = {
         route.operation_id
         for route in routes(app)
         for method in route.methods or ()
         if answer(client, method, re.sub(r"{\w+}", "1", route.path), NOBODY) != 401
     }
-    assert open_routes == {"health"}
+    assert open_routes == {"health", "get_page"}
 
 
 @pytest.mark.parametrize(

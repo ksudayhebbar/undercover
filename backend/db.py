@@ -30,6 +30,7 @@ from sqlalchemy import (
     select,
     text,
 )
+from sqlalchemy.pool import NullPool
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -274,23 +275,29 @@ def url() -> str:
 
 
 @lru_cache(maxsize=1)
-def engine_for(database: str) -> Engine:
+def engine_for(database: str, on_lambda: bool) -> Engine:
     """Return the engine for a database. Postgres keeps our tables in their own schema
-    and shares its few connections with the agent."""
+    and shares its few connections with the agent. Lambda runs a copy of us for each
+    request at a busy time, so there each request opens a connection and keeps none,
+    through a pooler that has no prepared statements."""
     if database.startswith("sqlite"):
         return create_engine(database, connect_args={"timeout": POOL_TIMEOUT})
+    options = {"options": f"-c search_path={SCHEMA}"}
+    if on_lambda:
+        options = {**options, "prepare_threshold": None}
+        return create_engine(database, poolclass=NullPool, connect_args=options)
     return create_engine(
         database,
         pool_size=POOL_SIZE,
         max_overflow=0,
         pool_timeout=POOL_TIMEOUT,
         pool_pre_ping=True,
-        connect_args={"options": f"-c search_path={SCHEMA}"},
+        connect_args=options,
     )
 
 
 def engine() -> Engine:
-    return engine_for(url())
+    return engine_for(url(), "AWS_LAMBDA_FUNCTION_NAME" in os.environ)
 
 
 async def slot(request: Request) -> AsyncGenerator[None]:

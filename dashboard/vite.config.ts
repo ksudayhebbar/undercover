@@ -1,9 +1,9 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-// Only npm run dev reads .env: the tests run in modes of their own
+// Only npm run dev and npm run build read .env: the tests run in modes of their own
 export default defineConfig(({ mode }) => ({
-  envDir: mode === "development" ? ".." : false,
+  envDir: ["development", "production"].includes(mode) ? ".." : false,
   plugins: [react()],
   server: {
     proxy: { "/api": process.env.BACKEND_URL ?? "http://127.0.0.1:8000" },

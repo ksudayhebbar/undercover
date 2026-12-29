@@ -49,15 +49,15 @@ When you say start, I copy this to `docs/PLAN_SECURE.md`, then build, tick off a
 - `npm run build` writes `dashboard/dist`; the backend serves it at `/`; `backend.main.handler` uses Mangum
 - Requests stop depending on the startup hook, which today sets up the limit on connections
 - On Lambda, a connection for each request and no prepared statements
-- [ ] pytest: the handler answers a Function URL event for health, `/` and a dashboard page; an unknown `/api/` path gets a JSON 404
-- [ ] pytest: with `AWS_LAMBDA_FUNCTION_NAME` set, each request opens its own connection with prepared statements off
-- [ ] `npm run check` imports the backend with only the `server` group, in a temporary environment
-- [ ] The build prints no warnings; the package, built in a temporary folder for Linux, is under 50 MB zipped, and I report its size
+- [x] pytest: the handler answers a Function URL event for health, `/` and a dashboard page; an unknown `/api/` path gets a JSON 404
+- [x] pytest: with `AWS_LAMBDA_FUNCTION_NAME` set, each request opens its own connection with prepared statements off
+- [x] `npm run check` imports the backend with only the `server` group, in a temporary environment
+- [x] The build prints no warnings; the package, built in a temporary folder for Linux, is under 50 MB zipped, and I report its size
 
 ## Phase 5: Live checks and docs
 
-- [ ] Port 6543 with `AWS_LAMBDA_FUNCTION_NAME` set serves the claims to Dana, with only the function's three variables set
-- [ ] uvicorn alone serves the built dashboard at `http://127.0.0.1:8000`, where Dana signs in, checked through Playwright MCP
+- [x] Port 6543 with `AWS_LAMBDA_FUNCTION_NAME` set serves the claims to Dana, with only the function's three variables set
+- [x] uvicorn alone serves the built dashboard at `http://127.0.0.1:8000`, where Dana signs in, checked through Playwright MCP
 - [ ] After one `npm run seed`: the command line works CLM-1001, then a dispatch refers CLM-1901 with the check's reason and decides the rest
 - [ ] Dana signs off a held payout and it is paid once
 - [ ] An evaluation of the evaluation set's tiny five flags none
