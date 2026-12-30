@@ -121,3 +121,22 @@ def test_an_unfinished_evaluation_scores_nothing(client):
     with db.engine().begin() as conn:
         conn.execute(update(db.runs).values(round_id=1))
     assert client.get("/api/configurations").json()[0]["scores"] == {}
+
+
+def test_the_documents_sections_follow_the_instructions_but_are_not_stored(client):
+    sent = client.get("/api/claims/CLM-1001/configuration").json()["instructions"]
+    assert "`policy_wording`\n\n1. Your plan\n" in sent
+    assert sent.endswith("14. Records\n")
+    (stored,) = client.get("/api/configurations").json()
+    assert "14. Records" not in stored["instructions"]
+    assert sent.startswith(stored["instructions"].rstrip())
+
+
+def test_no_request_reads_the_context_files(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(db, "CONTEXT", tmp_path / "not in the package")
+    line = {"description": "A bill", "amount": 200, "quantity": 1, "kind": "expense"}
+    loss = {"benefit": "emergency_medical", "paid_by_others": 0}
+    loss["lines"] = [{**line, "nights": 0, "hours": 0}]
+    worked_out = client.post("/api/claims/CLM-1001/payout", json=loss)
+    assert worked_out.json()["payout"] == 150
+    assert client.get("/api/claims/CLM-1001/configuration").is_success

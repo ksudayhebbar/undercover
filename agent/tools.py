@@ -12,11 +12,10 @@ from pydantic import BaseModel, Field
 
 from agent.direct import Direct
 from agent.gateway import Gateway
-from agent.main import call
 
 APP = "undercover-app"
 CONTEXT = "undercover-context"
-Document = Literal["wording", "manual"]
+Document = Literal["policy_wording", "claims_manual"]
 Benefit = Literal[
     "trip_cancellation",
     "trip_interruption",
@@ -162,21 +161,60 @@ def app_tools(job: Job, route: Route) -> list[BaseTool]:
     return [get_claim, get_policy, get_claim_history, calculate_payout, record_decision]
 
 
-def document_tools(job: Job) -> list[BaseTool]:
-    """Return the tools that read the policy wording and the claims manual."""
+def context_tools(route: Route) -> list[BaseTool]:
+    """Return the tools over the context layer, the business's own knowledge."""
+
+    def look_up(operation: str, **inputs: Any) -> str:
+        return json.dumps(route.call(CONTEXT, operation, inputs))
 
     @tool
-    def list_sections(document: Document) -> str:
-        """List the numbered sections of the policy wording or the claims manual."""
-        found = call("GET", f"/api/documents/{document}/sections")
-        return "\n".join(f"{s['section']}. {s['title']}" for s in found)
+    def lookup_term(term: str) -> str:
+        """Look up what a term means in the policy wording, such as "unattended"."""
+        return look_up("lookup_term", term=term)
 
     @tool
-    def read_section(document: Document, section: str) -> str:
-        """Read one numbered section, such as "9", of the policy wording or the claims
-        manual."""
-        body = {"document": document, "section": section}
-        found = call("POST", f"/api/claims/{job.claim_id}/reads", body)
-        return f"{found['section']}. {found['title']}\n\n{found['text']}"
+    def describe_fields(record: Literal["claim", "policy", "previous_claim"]) -> str:
+        """Look up what each field means in a claim, a policy or a previous claim."""
+        return look_up("describe_fields", record=record)
 
-    return [list_sections, read_section]
+    @tool
+    def get_plan(plan: Literal["economy", "premium", "first"]) -> str:
+        """Get a plan's limits, waiting periods and deductible, with the add-ons."""
+        return look_up("get_plan", plan=plan)
+
+    @tool
+    def get_claim_rules() -> str:
+        """Get the claim rules: the filing window, the pre-existing look-back, repeat
+        claims and meals without receipts."""
+        return look_up("get_claim_rules")
+
+    @tool
+    def search_reference_data(query: str) -> str:
+        """Search outside facts on storms, strikes, places and product prices. A fact is
+        found when it has every word of the query, so use one or two words."""
+        return look_up("search_reference_data", query=query)
+
+    @tool
+    def search_documents(query: str) -> str:
+        """Search the policy wording and the claims manual for sections on a topic."""
+        return look_up("search_documents", query=query)
+
+    @tool
+    def read_section(document: Document, number: int) -> str:
+        """Read one numbered section of the policy wording or the claims manual."""
+        return look_up("read_section", document=document, number=number)
+
+    return [
+        lookup_term,
+        describe_fields,
+        get_plan,
+        get_claim_rules,
+        search_reference_data,
+        search_documents,
+        read_section,
+    ]
+
+
+def make_tools(job: Job, route: Route) -> list[BaseTool]:
+    """Return the claim agent's tools for one claim."""
+    return [*app_tools(job, route), *context_tools(route)]

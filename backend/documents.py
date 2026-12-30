@@ -1,49 +1,20 @@
-"""The policy wording and the claims manual, in their numbered sections."""
+"""The policy wording and the claims manual, as seeding loaded them from context/. The
+claim agent reads their sections in the context layer."""
 
 import re
-from typing import Literal
+
+from sqlalchemy import Connection, select
 
 from backend import db
 
-FILES = {"wording": "policy_wording.md", "manual": "claims_manual.md"}
-TITLES = {"wording": "Policy wording", "manual": "Claims manual"}
-Name = Literal["wording", "manual"]
-MOST_FOUND = 5
+TITLES = {"policy_wording": "Policy wording", "claims_manual": "Claims manual"}
 
 
-def sections(document: str) -> dict[str, dict[str, str]]:
-    """Split a document into its numbered sections, keyed by number."""
-    text = (db.DATA / FILES[document]).read_text(encoding="utf-8")
-    found = {}
-    for part in text.split("\n## ")[1:]:
-        heading, _, body = part.partition("\n")
-        number, _, title = heading.partition(". ")
-        found[number] = {"section": number, "title": title, "text": body.strip()}
-    return found
-
-
-def search(query: str) -> list[dict[str, str]]:
-    """Return the sections with the most of the query's words, best first, each with
-    the paragraph that has the most of them."""
-    words = set(re.findall(r"\w+", query.lower()))
-
-    def score(text: str) -> int:
-        return len(words & set(re.findall(r"\w+", text.lower())))
-
-    found = [
-        {"document": document, **section}
-        for document in FILES
-        for section in sections(document).values()
-    ]
-    scored = [(score(f"{s['title']} {s['text']}"), s) for s in found]
-    best = sorted(scored, key=lambda pair: pair[0], reverse=True)[:MOST_FOUND]
-    return [
-        {
-            "document": s["document"],
-            "section": s["section"],
-            "title": s["title"],
-            "passage": max(s["text"].split("\n\n"), key=score),
-        }
-        for points, s in best
-        if points
-    ]
+def contents(conn: Connection) -> str:
+    """List both documents' sections, for the end of the claim agent's instructions."""
+    texts = {row.name: row.text for row in conn.execute(select(db.documents))}
+    lists = []
+    for name, title in TITLES.items():
+        headings = re.findall(r"^## (\d+\. .+)$", texts[name], flags=re.MULTILINE)
+        lists.append(f"## {title}, `{name}`\n\n" + "\n".join(headings))
+    return "\n\n".join(lists)

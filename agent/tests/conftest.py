@@ -12,10 +12,12 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import check, claim, dispatcher, main, progress
 from agent.harness import work_claim
+from agent.tests.gateway import serve
 from agent.tools import Job
 from backend.main import app
 from backend.tests.sign_in import AGENT, signed_in, trust
 from backend.tests.stub_judge import stub_judge
+from context.server import build_server
 
 JOB = Job("CLM-1001", "CLM-1001-test", "POL-2001", "CUS-3001", version=1)
 
@@ -39,6 +41,7 @@ def api(tmp_path, monkeypatch, saver) -> Iterator[TestClient]:
     monkeypatch.setattr(claim, "RETRY_DELAY", 0)
     monkeypatch.setattr(dispatcher, "RETRY_WAIT", 0)
     monkeypatch.setattr(check, "checker", PassingChecker)
+    serve(monkeypatch, build_server())
     trust(monkeypatch)
     stub_judge(monkeypatch)
     for name in ("MODEL_NAME", "UNDERCOVER_GATEWAY_URL", "UNDERCOVER_CONTEXT"):
@@ -156,8 +159,8 @@ def decide(claim_id, decision="approve", payout=420.0):
 def script_for(claim_id, decision="approve", payout=420.0) -> list[Any]:
     return [
         call("get_claim"),
-        call("list_sections", document="manual"),
-        call("read_section", document="wording", section="3"),
+        call("lookup_term", term="Carrier"),
+        call("read_section", document="policy_wording", number=3),
         call(
             "record_decision",
             decision=decision,

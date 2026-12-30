@@ -1,24 +1,21 @@
 """UnderCover's payout rules for an approved claim.
 
-The rules come from section 10 of the policy wording, the plan limits in data/plans.json
-and sections 6, 7 and 10 of the claims manual.
+The rules come from section 10 of the policy wording, the plans that seeding
+loads from context/plans.yaml, and sections 6, 7 and 10 of the claims manual.
 """
 
+from dataclasses import dataclass
 from math import ceil, inf
 from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, Field
+from sqlalchemy import Connection, select
 
 from backend import db
 
-PLAN_DATA = db.load("plans.json")
-PLANS = {plan["plan"]: plan for plan in PLAN_DATA["plans"]}
-ADD_ONS = {add_on["add_on"]: add_on for add_on in PLAN_DATA["add_ons"]}
-DEDUCTIBLE_BENEFITS = PLAN_DATA["deductible_applies_to"]
 MEALS_PER_TRAVELER_PER_DAY = db.load("company.json")["meal_allowance_without_receipts"][
     "amount"
 ]
-ELECTRONICS_PLUS_LIMIT = ADD_ONS["electronics_plus"]["electronics_per_item_limit"]
 CASH_LIMIT = 100.0
 HOTEL_NIGHT_LIMIT = 350.0
 
@@ -58,6 +55,34 @@ class Loss(BaseModel):
     paid_by_others: float = Field(ge=0)
 
 
+@dataclass(frozen=True)
+class Cover:
+    """A policy with what its plan and add-ons pay."""
+
+    policy: dict[str, Any]
+    plan: dict[str, Any]
+    electronics_plus_limit: float
+    deductible_benefits: list[str]
+
+
+def cover_of(conn: Connection, policy_id: str) -> Cover:
+    """Return a policy's cover, from the records."""
+    kinds = ["plan", "add_on", "payout_rule"]
+    query = select(db.records).where(
+        db.records.c.kind.in_(kinds)
+        | ((db.records.c.kind == "policy") & (db.records.c.id == policy_id))
+    )
+    found = {(row.kind, row.id): row.data for row in conn.execute(query)}
+    policy = found["policy", policy_id]
+    electronics_plus = found["add_on", "electronics_plus"]
+    return Cover(
+        policy=policy,
+        plan=found["plan", policy["plan"]],
+        electronics_plus_limit=electronics_plus["electronics_per_item_limit"],
+        deductible_benefits=found["payout_rule", "deductible_applies_to"],
+    )
+
+
 class Step(TypedDict):
     step: str
     amount: float
@@ -74,16 +99,16 @@ def step(description: str, amount: float) -> Step:
     return {"step": description, "amount": round(amount, 2)}
 
 
-def limit_for(line: Line, policy: dict[str, Any]) -> float:
+def limit_for(line: Line, cover: Cover) -> float:
     """Return the most UnderCover pays for one line of a claim."""
-    plan = PLANS[policy["plan"]]
-    travelers = len(policy["travelers"])
+    plan = cover.plan
+    travelers = len(cover.policy["travelers"])
     match line.kind:
         case "item":
             return plan["per_item_limit"] * line.quantity
         case "electronics":
-            plus = "electronics_plus" in policy["add_ons"]
-            per_item = ELECTRONICS_PLUS_LIMIT if plus else plan["per_item_limit"]
+            plus = "electronics_plus" in cover.policy["add_ons"]
+            per_item = cover.electronics_plus_limit if plus else plan["per_item_limit"]
             return per_item * line.quantity
         case "hotel":
             return HOTEL_NIGHT_LIMIT * ceil(travelers / 2) * line.nights
@@ -93,29 +118,27 @@ def limit_for(line: Line, policy: dict[str, Any]) -> float:
             return inf
 
 
-def eligible_amount(line: Line, policy: dict[str, Any]) -> Step:
+def eligible_amount(line: Line, cover: Cover) -> Step:
     """Return the amount claimed for a line, or its limit if that is lower."""
-    limit = limit_for(line, policy)
+    limit = limit_for(line, cover)
     if line.amount > limit:
         return step(f"{line.description}, limited to ${limit:,.2f}", limit)
     return step(line.description, line.amount)
 
 
-def benefit_maximum(policy: dict[str, Any], benefit: str) -> float:
+def benefit_maximum(cover: Cover, benefit: str) -> float:
     """Return the most the plan pays for a benefit. Trip Cancellation and Interruption
     are also capped at the trip cost."""
-    maximum = PLANS[policy["plan"]][BENEFIT_MAXIMUM[benefit]]
+    maximum = cover.plan[BENEFIT_MAXIMUM[benefit]]
     if benefit in {"trip_cancellation", "trip_interruption"}:
-        return min(maximum, policy["trip"]["trip_cost"])
+        return min(maximum, cover.policy["trip"]["trip_cost"])
     return maximum
 
 
-def work_out_payout(
-    policy: dict[str, Any], loss: Loss, approval_limit: float
-) -> Payout:
+def work_out_payout(cover: Cover, loss: Loss, approval_limit: float) -> Payout:
     """Work out the payout on an approved claim, following section 10 of the wording."""
     calculation = [
-        eligible_amount(line, policy) for line in loss.lines if line.kind != "cash"
+        eligible_amount(line, cover) for line in loss.lines if line.kind != "cash"
     ]
     cash = sum(line.amount for line in loss.lines if line.kind == "cash")
     if cash:
@@ -130,13 +153,13 @@ def work_out_payout(
         )
         total -= loss.paid_by_others
 
-    if loss.benefit in DEDUCTIBLE_BENEFITS and total > 0:
-        deductible = min(PLANS[policy["plan"]]["deductible"], total)
+    if loss.benefit in cover.deductible_benefits and total > 0:
+        deductible = min(cover.plan["deductible"], total)
         if deductible:
             calculation.append(step("Less the deductible", -deductible))
             total -= deductible
 
-    maximum = benefit_maximum(policy, loss.benefit)
+    maximum = benefit_maximum(cover, loss.benefit)
     if total > maximum:
         calculation.append(
             step(

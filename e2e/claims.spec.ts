@@ -23,9 +23,6 @@ async function decide(
       ],
     },
   });
-  await request.post(`/api/claims/${claimId}/reads`, {
-    data: { document: "manual", section: "6" },
-  });
   await request.post(`/api/claims/${claimId}/decision`, {
     data: {
       decision: "approve",
@@ -53,10 +50,6 @@ test("a decided claim shows its decision, steps and payment", async ({
     page.getByText('get_claim {"claim_id": "CLM-1001"}'),
   ).toBeVisible();
   await expect(page.getByText("Paid $420.00")).toBeVisible();
-  await expect(page.getByText("Sections read")).toBeVisible();
-  await expect(
-    page.getByText("Claims manual 6. Working out the payout"),
-  ).toHaveCount(2);
   await expect(page.getByText("Decided", { exact: true })).toBeVisible();
 });
 

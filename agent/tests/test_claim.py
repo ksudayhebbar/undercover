@@ -113,25 +113,20 @@ def test_steps_and_reads_are_recorded(api):
     steps = api.get("/api/claims/CLM-1001/steps").json()
     assert steps.pop(0)["kind"] == "check"
     assert [s["kind"] for s in steps] == [
-        *["tool_call", "tool_result"] * 2,
-        "tool_call",
-        "read",
-        "tool_result",
-        *["tool_call", "tool_result"],
+        *["tool_call", "tool_result"] * 4,
         "tool_result",
     ]
     assert steps[0]["content"] == "get_claim {}"
-    assert "9. Repeat claims" in steps[3]["content"]
-    assert steps[5]["content"] == "Policy wording 3. Trip Delay"
-    assert steps[6]["content"].startswith("read_section: 3. Trip Delay")
+    assert "glossary.yaml" in steps[3]["content"]
+    assert '"title": "Trip Delay"' in steps[5]["content"]
     assert steps[-1]["content"] == "pay_claim: paid $420.00"
 
 
 def test_an_unknown_section_goes_back_to_the_model(api):
-    unknown = call("read_section", document="manual", section="99")
+    unknown = call("read_section", document="claims_manual", number=99)
     work_alone("CLM-1001", factory(replies(unknown, *script_for("CLM-1001"))))
     steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
-    assert "Refused (404): No section 99" in steps[2]
+    assert "No section 99 in the Claims manual" in steps[2]
 
 
 def test_a_provider_error_is_retried(api):
@@ -214,6 +209,7 @@ def test_instructions_come_from_the_backend(api, saver):
     messages = saver.get(thread_of(saver))["channel_values"]["messages"]
     assert messages[0].text.startswith("# Working a claim")
     assert "pay_claim" not in messages[0].text
+    assert messages[0].text.endswith("14. Records\n")
 
 
 def test_the_model_comes_from_the_version(api, monkeypatch):

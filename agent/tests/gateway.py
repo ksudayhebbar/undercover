@@ -1,18 +1,22 @@
 """Stands in for the AgentCore Gateway: an MCP server in memory with a tool for each
-operation in the app's API document, named as the Gateway names them."""
+operation in the app's API document and one for each of the context layer's, named as
+the Gateway names them."""
 
 from contextlib import asynccontextmanager
 from typing import Any
 
 from mcp import types
+from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.lowlevel import Server
 from mcp.shared.exceptions import McpError
 from mcp.shared.memory import create_connected_server_and_client_session
 
 from agent import mcp_client
+from context.server import build_server
 
 URL = "https://gateway.test/mcp"
 APP = "undercover-app___"
+CONTEXT = "undercover-context___"
 
 
 def answer(text: str, refused: bool = False) -> types.ServerResult:
@@ -49,6 +53,14 @@ class StandInGateway:
         if name in self.denied or inputs.get("amount", 0) > self.limit:
             problem = "Tool Execution Denied: a policy forbids it"
             raise McpError(types.ErrorData(code=-32002, message=problem))
+        if name.startswith(CONTEXT):
+            try:
+                found: Any = await build_server().call_tool(
+                    name.removeprefix(CONTEXT), inputs
+                )
+            except ToolError as error:
+                return answer(str(error), refused=True)
+            return answer(found[0].text)
         method, path = self.operations[name]
         body = {k: v for k, v in inputs.items() if f"{{{k}}}" not in path}
         response = self.app.request(method, path.format(**inputs), json=body or None)

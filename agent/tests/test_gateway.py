@@ -19,7 +19,7 @@ from agent.tests.conftest import (
     script_for,
     work_alone,
 )
-from agent.tests.gateway import APP, URL, StandInGateway, serve
+from agent.tests.gateway import APP, CONTEXT, URL, StandInGateway, serve
 
 ROUTES = ["direct", "gateway"]
 
@@ -58,9 +58,10 @@ def contents(api, claim_id):
 
 
 def test_both_routes_give_the_model_the_same_tools(aws):
-    direct = shapes(tools.app_tools(JOB, Direct()))
-    assert direct == shapes(tools.app_tools(JOB, Gateway(URL)))
-    assert set(direct) == {
+    direct = shapes(tools.make_tools(JOB, Direct()))
+    assert direct == shapes(tools.make_tools(JOB, Gateway(URL)))
+    assert len(direct) == 12
+    assert set(direct) > {
         "get_claim",
         "get_policy",
         "get_claim_history",
@@ -88,6 +89,7 @@ def test_a_claim_is_worked_and_paid_through_the_gateway(api, gateway):
     assert result == "CLM-1001: approve $420.00, decided"
     called = [name for name, _ in gateway.calls]
     assert called[0] == f"{APP}get_claim"
+    assert f"{CONTEXT}read_section" in called
     assert called[-2:] == [f"{APP}record_decision", f"{APP}pay_claim"]
     assert gateway.calls[-1][1] == {"claim_id": "CLM-1001", "amount": 420}
     assert contents(api, "CLM-1001")[-1] == f"{APP}pay_claim: paid $420.00"
@@ -147,6 +149,14 @@ def test_a_payment_the_gateway_refuses_waits_for_a_sign_off(api, gateway):
     assert api.post("/api/claims/CLM-1003/sign-off").is_success
     paid = api.get("/api/claims/CLM-1003").json()["payment"]
     assert (paid["amount"], paid["signed_off_by"]) == (3750, "HND-01")
+
+
+@pytest.mark.parametrize("on", ROUTES, indirect=True)
+def test_the_context_layers_refusal_reaches_the_model_on_either_route(on):
+    unknown = call("read_section", document="claims_manual", number=99)
+    model = replies(unknown, *script_for("CLM-1001"))
+    assert work_alone("CLM-1001", factory(model)).endswith("$420.00, decided")
+    assert "No section 99 in the Claims manual" in contents(on, "CLM-1001")[2]
 
 
 @pytest.mark.usefixtures("aws")

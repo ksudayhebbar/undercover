@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter
 from sqlalchemy import Connection, RowMapping, select
 
-from backend import db
+from backend import db, documents
 from backend.auth import AGENT
 from backend.db import Db
 
@@ -64,8 +64,8 @@ def diff(old: str, new: str) -> list[dict[str, str]]:
     dependencies=AGENT,
 )
 def get_configuration(claim_id: str, conn: Db) -> dict[str, Any]:
-    """Get the version a claim agent works a claim with: its evaluation's, or the
-    current one."""
+    """Get the version a claim agent works a claim with, its evaluation's or the current
+    one, with the documents' contents after its instructions."""
     query = (
         select(db.runs.c.version)
         .join(db.claims, db.claims.c.run_id == db.runs.c.run_id)
@@ -73,4 +73,6 @@ def get_configuration(claim_id: str, conn: Db) -> dict[str, Any]:
     )
     version = conn.scalar(query)
     found = version_of(conn, version) if version else current(conn)
+    contents = f"# The documents' sections\n\n{documents.contents(conn)}\n"
+    found["instructions"] = f"{found['instructions'].rstrip()}\n\n{contents}"
     return {key: found[key] for key in ("version", "instructions", "model", "effort")}

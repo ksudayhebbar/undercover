@@ -27,7 +27,6 @@ from backend import (
     agent_api,
     configuration,
     db,
-    documents,
     evaluations,
     improvement,
     payout,
@@ -93,11 +92,6 @@ class Payment(BaseModel):
 class Step(BaseModel):
     kind: Literal["check", "tool_call", "tool_result", "reply", "read"]
     content: str
-
-
-class Read(BaseModel):
-    document: documents.Name
-    section: str
 
 
 class Work(BaseModel):
@@ -271,48 +265,13 @@ def get_claim_history(customer_id: str, conn: Db) -> list[dict[str, Any]]:
     return customer["previous_claims"]
 
 
-@app.get("/api/documents/search", operation_id="search_documents", dependencies=AGENT)
-def search_documents(query: str) -> list[dict[str, str]]:
-    """Search the policy wording and the claims manual for the sections on a topic."""
-    return documents.search(query)
-
-
-@app.get(
-    "/api/documents/{document}/sections",
-    operation_id="list_sections",
-    dependencies=AGENT,
-)
-def list_sections(document: documents.Name) -> list[dict[str, str]]:
-    """List the numbered sections of the policy wording or the claims manual."""
-    return [
-        {"section": s["section"], "title": s["title"]}
-        for s in documents.sections(document).values()
-    ]
-
-
-@app.post(
-    "/api/claims/{claim_id}/reads", operation_id="read_section", dependencies=AGENT
-)
-def read_section(claim_id: str, read: Read, conn: Db) -> dict[str, str]:
-    """Read one section of the wording or the manual, recorded on the claim."""
-    find_claim(conn, claim_id)
-    found = documents.sections(read.document).get(read.section)
-    if not found:
-        raise HTTPException(404, f"No section {read.section} in the {read.document}")
-    content = f"{documents.TITLES[read.document]} {read.section}. {found['title']}"
-    conn.execute(
-        insert(db.steps).values(claim_id=claim_id, kind="read", content=content)
-    )
-    return found
-
-
 @app.post(
     "/api/claims/{claim_id}/payout", operation_id="calculate_payout", dependencies=AGENT
 )
 def calculate_payout(claim_id: str, loss: payout.Loss, conn: Db) -> payout.Payout:
     """Work out the payout on a claim with the payout rules, step by step."""
-    policy = db.record(conn, "policy", find_claim(conn, claim_id)["policy_id"])
-    return payout.work_out_payout(policy, loss, limit_on(conn, None))
+    cover = payout.cover_of(conn, find_claim(conn, claim_id)["policy_id"])
+    return payout.work_out_payout(cover, loss, limit_on(conn, None))
 
 
 @app.post(

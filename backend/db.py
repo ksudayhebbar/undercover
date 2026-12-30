@@ -1,5 +1,5 @@
 """The store, on Supabase when DATABASE_URL is set and SQLite otherwise, seeded from
-the business data in data/."""
+the business data in data/, and the plans and documents in context/."""
 
 import json
 import os
@@ -9,6 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any
 
+import yaml
 from fastapi import Depends, Request
 from sqlalchemy import (
     JSON,
@@ -34,7 +35,10 @@ from sqlalchemy.pool import NullPool
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
-SEED_FILES = ["claims.json", "policies.json", "customers.json", "plans.json"]
+# Only seeding reads this: the app's package on Lambda leaves it out
+CONTEXT = ROOT / "context"
+DOCUMENTS = ["policy_wording", "claims_manual"]
+SEED_FILES = ["claims.json", "policies.json", "customers.json"]
 SEED_FILES += ["handlers.json", "company.json"]
 ANSWER_KEY = ["evals/decisions.json", "evals/held_out_decisions.json"]
 INSTRUCTIONS = Path(__file__).parent / "instructions"
@@ -87,6 +91,13 @@ records = Table(
     Column("kind", Text, primary_key=True),
     Column("id", Text, primary_key=True),
     Column("data", JSON, nullable=False),
+)
+documents = Table(
+    "documents",
+    metadata,
+    Column("name", Text, primary_key=True),
+    Column("version", Text, nullable=False),
+    Column("text", Text, nullable=False),
 )
 decisions = Table(
     "decisions",
@@ -358,7 +369,8 @@ def seed(conn: Connection) -> None:
             for position, claim in enumerate(queue)
         ],
     )
-    plans = load("plans.json")
+    plans = yaml.safe_load((CONTEXT / "plans.yaml").read_text(encoding="utf-8"))
+    benefits = plans["deductible_applies_to"]
     policies = load("policies.json") + load("security/policies.json")
     customers = load("customers.json") + load("security/customers.json")
     found = [
@@ -368,13 +380,23 @@ def seed(conn: Connection) -> None:
         *(("add_on", a["add_on"], a) for a in plans["add_ons"]),
         *(("handler", h["handler_id"], h) for h in load("handlers.json")),
         ("company", "company", load("company.json")),
+        ("payout_rule", "deductible_applies_to", benefits),
     ]
     conn.execute(
         insert(records),
         [{"kind": kind, "id": id_, "data": data} for kind, id_, data in found],
     )
+    conn.execute(insert(documents), [read_document(name) for name in DOCUMENTS])
     seed_answer_key(conn)
     seed_improvement(conn)
+
+
+def read_document(name: str) -> dict[str, str]:
+    """Read a document in context/, with the version in its front matter."""
+    text = (CONTEXT / f"{name}.md").read_text(encoding="utf-8")
+    _, front, body = text.split("---\n", 2)
+    version = yaml.safe_load(front)["version"]
+    return {"name": name, "version": version, "text": body.strip()}
 
 
 def seed_improvement(conn: Connection) -> None:

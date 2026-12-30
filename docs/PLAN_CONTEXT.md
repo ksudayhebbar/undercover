@@ -51,14 +51,14 @@ Five phases, one for each step of the brief, then the live checks. Each phase en
 - `handler` builds a fresh server for each request; the files are read once, on import
 - Seeding reads `context/`; the app's `search_documents`, `read_section` and `list_sections` go
 - A `context` dependency group, `npm run check:context`, `npm run dev:context` on port 8006, and `context/` added to Ruff, pyright, pytest, coverage and the pre-commit hook
-- [ ] pytest: each tool against the real files, each answer with its source; an unknown term lists the terms; a missing section is refused
-- [ ] pytest: the Lambda handler lists the tools and then calls one, in one process, with a Function URL's host
-- [ ] pytest: the agent's API document has exactly the six operations
-- [ ] pytest: payouts are unchanged with the plans from the database, and no request reads `context/`
-- [ ] pytest: a version's instructions reach the agent with both documents' contents, and the stored version doesn't have them
-- [ ] `npm run check:context` and `npm run check:server` pass
-- [ ] Under `npm run dev`, the agent's context tools answer on the direct route (no model, no cost)
-- [ ] `git diff` shows the seven files in `context/` unchanged
+- [x] pytest: each tool against the real files, each answer with its source; an unknown term lists the terms; a missing section is refused
+- [x] pytest: the Lambda handler lists the tools and then calls one, in one process, with a Function URL's host
+- [x] pytest: the agent's API document has exactly the six operations
+- [x] pytest: payouts are unchanged with the plans from the database, and no request reads `context/`
+- [x] pytest: a version's instructions reach the agent with both documents' contents, and the stored version doesn't have them
+- [x] `npm run check:context` and `npm run check:server` pass
+- [x] Under `npm run dev`, the agent's context tools answer on the direct route (no model, no cost)
+- [x] `git diff` shows the seven files in `context/` unchanged
 
 ## Phase 3: A complete decision record
 

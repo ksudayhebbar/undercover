@@ -36,11 +36,15 @@ rather have: more accurate, closer to their reasoning, cheaper or faster, and ne
 below the business objectives.
 
 The claim agent works from:
-- its instructions, which you can change, and which it gets with nothing added
-- the policy wording and the claims manual, which it looks up section by section with \
-tools that list and read them
-- the claim, the customer's policy and plan, and the customer's earlier claims
-- a tool that works out a payout by our rules, and one that records its decision
+- its instructions, which you can change, and which it gets with only the list of the \
+documents' sections added
+- the context layer: the wording's terms, what each field means, the plans, the claim \
+rules, facts from outside, and the policy wording and the claims manual section by \
+section, with the tools lookup_term, describe_fields, get_plan, get_claim_rules, \
+search_reference_data, search_documents and read_section
+- the claim, the customer's policy, and the customer's earlier claims, with the tools \
+get_claim, get_policy and get_claim_history
+- calculate_payout, which works out a payout by our rules, and record_decision
 
 A good change teaches the claim agent something that holds for claims it hasn't seen. \
 The held-out set decides whether a version is kept, so a change never names a claim, a \

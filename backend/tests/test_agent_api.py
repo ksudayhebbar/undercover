@@ -22,7 +22,7 @@ def test_the_document_has_exactly_the_agents_operations(client):
     assert "securitySchemes" not in found["components"]
     operations = [o for path in found["paths"].values() for o in path.values()]
     assert {o["operationId"] for o in operations} == OPERATIONS
-    assert len(operations) == 8
+    assert len(operations) == 6
     for operation in operations:
         assert "\n" not in operation["description"]
         parameters = operation.get("parameters", [])
@@ -56,16 +56,3 @@ def test_get_claim_history(client):
     found = client.get(f"/api/customers/{customer_id}/claims").json()
     assert found == claim["customer"]["previous_claims"]
     assert client.get("/api/customers/CUS-9999/claims").status_code == 404
-
-
-def test_search_documents(client):
-    def search(query):
-        return client.get("/api/documents/search", params={"query": query}).json()
-
-    found = search("unattended belongings")
-    assert found
-    assert len(found) <= 5
-    assert "unattended" in found[0]["passage"].lower()
-    assert {"document", "section", "title", "passage"} == set(found[0])
-    assert search("meals without receipts")[0]["title"] == "Meals without receipts"
-    assert search("xyzzy") == []

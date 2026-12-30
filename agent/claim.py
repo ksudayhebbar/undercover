@@ -24,7 +24,6 @@ from langgraph.types import RetryPolicy
 from agent import check
 from agent.main import (
     RETRY_DELAY,
-    BackendError,
     Refused,
     RefusedByGateway,
     RoundStopped,
@@ -36,10 +35,9 @@ from agent.tools import (
     APP,
     Job,
     Route,
-    app_tools,
     claim_text,
-    document_tools,
     find_route,
+    make_tools,
 )
 from agent.tracing import tracing
 
@@ -94,7 +92,7 @@ SETTLED_ELSEWHERE = (
 )
 
 
-def tool_error(error: Refused | BackendError | ToolInvocationError) -> str:
+def tool_error(error: Refused | ToolInvocationError) -> str:
     """Tell the model when a tool call was refused, so it can carry on."""
     return str(error)
 
@@ -146,7 +144,7 @@ def build_graph(
 ) -> CompiledStateGraph[ClaimState, None, ClaimState, ClaimState]:
     """Build the graph that works a claim."""
     route = find_route()
-    claim_tools = [*app_tools(job, route), *document_tools(job)]
+    claim_tools = make_tools(job, route)
     model_with_tools = llm.bind_tools(claim_tools)
     tool_node = ToolNode(claim_tools, handle_tool_errors=tool_error)
     recorder = Recorder(job)
