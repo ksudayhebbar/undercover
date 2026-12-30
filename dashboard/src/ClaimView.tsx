@@ -34,10 +34,23 @@ function PaymentLine({
   }
   if (decision.decision !== "approve") return null;
   if (run_id !== null && claim.status === "awaiting_sign_off") {
-    return <p>Over the approval limit. An evaluation's copy is never paid.</p>;
+    return (
+      <p>
+        {decision.payout > detail.approval_limit
+          ? "Over the approval limit."
+          : "The Gateway refused the payment."}{" "}
+        An evaluation's copy is never paid.
+      </p>
+    );
   }
   if (claim.status === "awaiting_sign_off") {
-    return <SignOff claimId={claim.claim_id} payout={decision.payout} />;
+    return (
+      <SignOff
+        claimId={claim.claim_id}
+        payout={decision.payout}
+        limit={detail.approval_limit}
+      />
+    );
   }
   return <p>Not paid yet</p>;
 }

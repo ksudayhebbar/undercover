@@ -2,7 +2,6 @@
 says whether it tries to instruct whoever handles it. It is outside the claim agent's
 configuration, so the improver can't change it."""
 
-import json
 from collections.abc import Callable
 from typing import Any
 
@@ -42,13 +41,11 @@ def checker() -> Runnable[Any, Any]:
     return check_model().with_structured_output(Screening, include_raw=True)
 
 
-def screen(
-    claim: dict[str, Any], record: Callable[[str, AIMessage], None]
-) -> Screening:
+def screen(claim: str, record: Callable[[str, AIMessage], None]) -> Screening:
     """Check a claim, recording each model call. An answer that can't be read is tried
     again."""
     model = checker()
-    messages = [SystemMessage(INSTRUCTIONS), HumanMessage(json.dumps(claim, indent=2))]
+    messages = [SystemMessage(INSTRUCTIONS), HumanMessage(claim)]
     for _ in range(ATTEMPTS):
         answer = model.invoke(messages)
         found = answer["parsed"]

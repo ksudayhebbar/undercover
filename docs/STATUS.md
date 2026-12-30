@@ -2,6 +2,8 @@
 
 The pilot is built, to `docs/PLAN.md`, the agent's harness, to `docs/PLAN_HARNESS.md`, and the durable state, to `docs/PLAN_DURABLE.md`. The swarm is built to `docs/PLAN_SWARM.md`, but its live runs with the real model are still to do: OpenRouter refused them for want of credit. The improver is being built to `docs/PLAN_IMPROVE.md`: sign-in, the configuration's versions with the settings, the judge, the improver and its page are done. Sign-in works against Supabase itself. Its live runs with the real model are still to do.
 
+The Gateway, the context layer and the memory are being built to `docs/PLAN_CONTEXT.md`: the claim agent's tools and the payment can go through the AgentCore Gateway.
+
 The security changes are built to `docs/PLAN_SECURE.md`. Their checks with the real model, which need a reseed, are still to do.
 
 OpenRouter limits a new account to 20 requests a minute for GPT-6 Luna. With 25 claim agents at once most calls are refused, the claims stay undecided, and an evaluation scores them as wrong. Use 3 or fewer until the account's limit goes up, and set the agents at once on the Settings page before a round.

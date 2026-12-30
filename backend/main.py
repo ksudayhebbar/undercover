@@ -393,9 +393,24 @@ def pay_claim(claim_id: str, payment: Payment, conn: Db) -> dict[str, Any]:
     return update_claim(conn, claim_id, status="decided")
 
 
+@app.post(
+    "/api/claims/{claim_id}/hold", operation_id="hold_for_sign_off", dependencies=AGENT
+)
+def hold_for_sign_off(claim_id: str, conn: Db) -> dict[str, Any]:
+    """Leave an approved claim whose payment the Gateway refused for a sign-off."""
+    claim = find_claim(conn, claim_id, lock=True)
+    decision = row(conn, db.decisions, claim_id)
+    if not decision or decision["decision"] != "approve":
+        raise HTTPException(409, f"Claim {claim_id} has no approval to hold")
+    if claim["status"] == "awaiting_sign_off":
+        return claim
+    require_status(claim, "in_progress")
+    return update_claim(conn, claim_id, status="awaiting_sign_off")
+
+
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
 def sign_off(claim_id: str, handler: SeniorHandler, conn: Db) -> dict[str, Any]:
-    """Sign off a payout over the limit as the signed-in handler, and pay it."""
+    """Sign off a payout that waits for it as the signed-in handler, and pay it."""
     claim_in(conn, claim_id, "awaiting_sign_off")
     copy = select(db.claims.c.run_id).where(db.claims.c.claim_id == claim_id)
     if conn.scalar(copy) is not None:
@@ -413,7 +428,7 @@ def sign_off(claim_id: str, handler: SeniorHandler, conn: Db) -> dict[str, Any]:
 
 @app.get("/api/claims/{claim_id}/thread", operation_id="get_thread", dependencies=AGENT)
 def get_thread(claim_id: str, conn: Db) -> dict[str, Any]:
-    """Get where a claim stands, with its thread and any evaluation and round."""
+    """Get where a claim stands and whose it is, with its thread, run and round."""
     query = (
         select(
             db.claims.c.claim_id,
@@ -421,6 +436,7 @@ def get_thread(claim_id: str, conn: Db) -> dict[str, Any]:
             db.claims.c.thread_id,
             db.claims.c.run_id,
             db.runs.c.round_id,
+            db.claims.c.data,
         )
         .outerjoin(db.runs, db.runs.c.run_id == db.claims.c.run_id)
         .where(db.claims.c.claim_id == claim_id)
@@ -428,7 +444,9 @@ def get_thread(claim_id: str, conn: Db) -> dict[str, Any]:
     found = conn.execute(query).mappings().first()
     if not found:
         raise HTTPException(404, f"No claim {claim_id}")
-    return dict(found)
+    thread = dict(found)
+    data = thread.pop("data")
+    return thread | {key: data[key] for key in ("policy_id", "customer_id")}
 
 
 @app.get("/api/handlers", operation_id="list_handlers", dependencies=HANDLER)

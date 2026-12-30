@@ -70,6 +70,28 @@ def test_a_payment_over_the_limit_is_refused_before_we_look_at_the_claim(
     assert "$1,000.00" in paid.json()["detail"]
 
 
+def hold(client, claim_id="CLM-1001", **request):
+    return client.post(f"/api/claims/{claim_id}/hold", **request)
+
+
+def test_a_payment_the_gateway_refused_waits_for_a_sign_off(client):
+    decide(client, "CLM-1001", 420)
+    assert hold(client).json()["status"] == "awaiting_sign_off"
+    assert hold(client).json()["status"] == "awaiting_sign_off"
+    assert sign_off(client, "CLM-1001").is_success
+    assert client.get("/api/claims/CLM-1001").json()["payment"]["amount"] == 420
+    assert hold(client).status_code == 409
+
+
+def test_only_the_agent_holds_an_approved_claim(client):
+    client.post("/api/claims/CLM-1001/start")
+    assert hold(client).status_code == 409
+    decide(client, "CLM-1005", 0, "refer")
+    assert hold(client, "CLM-1005").status_code == 409
+    handler = {"X-API-Key": "", **signed_in()}
+    assert hold(client, headers=handler).status_code == 401
+
+
 def test_the_thread_says_where_a_claim_stands(client):
     before = client.get("/api/claims/CLM-1003/thread").json()
     assert (before["status"], before["thread_id"]) == ("waiting", None)
@@ -77,6 +99,7 @@ def test_the_thread_says_where_a_claim_stands(client):
     found = client.get("/api/claims/CLM-1003/thread").json()
     assert found["status"] == "awaiting_sign_off"
     assert found["thread_id"].startswith("CLM-1003-")
+    assert (found["policy_id"], found["customer_id"]) == ("POL-2003", "CUS-3003")
     assert client.get("/api/claims/CLM-9999/thread").status_code == 404
 
 

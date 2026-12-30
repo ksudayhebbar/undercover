@@ -5,15 +5,26 @@ import { useAction } from "./useAction";
 export function SignOff({
   claimId,
   payout,
-}: Readonly<{ claimId: string; payout: number }>) {
+  limit,
+}: Readonly<{ claimId: string; payout: number; limit: number }>) {
   const { handler } = useSignedIn();
   const { act, problem, busy } = useAction();
 
   return (
     <div className="sign-off">
       <p>
-        The payout of <span className="mono">{money(payout)}</span> is over the
-        approval limit. It is paid when a handler signs it off.
+        {payout > limit ? (
+          <>
+            The payout of <span className="mono">{money(payout)}</span> is over
+            the approval limit.
+          </>
+        ) : (
+          <>
+            The Gateway refused the payment of{" "}
+            <span className="mono">{money(payout)}</span>.
+          </>
+        )}{" "}
+        It is paid when a handler signs it off.
       </p>
       {handler.can_approve_over_limit ? (
         <button

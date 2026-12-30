@@ -78,7 +78,7 @@ def test_a_decision_made_just_before_a_stop_is_not_made_again(api, monkeypatch, 
     assert found["decision"] == decision
     assert found["payment"]["amount"] == payout
     by_the_agent = int(payout <= 1000)
-    paid = contents(api, "CLM-1003").count(f"pay: paid ${payout:,.2f}")
+    paid = contents(api, "CLM-1003").count(f"pay_claim: paid ${payout:,.2f}")
     assert paid == by_the_agent
 
 

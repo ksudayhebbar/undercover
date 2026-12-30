@@ -12,9 +12,12 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import check, claim, dispatcher, main, progress
 from agent.harness import work_claim
+from agent.tools import Job
 from backend.main import app
 from backend.tests.sign_in import AGENT, signed_in, trust
 from backend.tests.stub_judge import stub_judge
+
+JOB = Job("CLM-1001", "CLM-1001-test", "POL-2001", "CUS-3001", version=1)
 
 
 @pytest.fixture
@@ -38,7 +41,8 @@ def api(tmp_path, monkeypatch, saver) -> Iterator[TestClient]:
     monkeypatch.setattr(check, "checker", PassingChecker)
     trust(monkeypatch)
     stub_judge(monkeypatch)
-    monkeypatch.delenv("MODEL_NAME", raising=False)
+    for name in ("MODEL_NAME", "UNDERCOVER_GATEWAY_URL", "UNDERCOVER_CONTEXT"):
+        monkeypatch.delenv(name, raising=False)
     with TestClient(app, headers={**signed_in(), **AGENT}) as client:
         # The agent has only the key it sends itself
         agents = TestClient(app)
@@ -151,12 +155,11 @@ def decide(claim_id, decision="approve", payout=420.0):
 
 def script_for(claim_id, decision="approve", payout=420.0) -> list[Any]:
     return [
-        call("get_claim", claim_id=claim_id),
+        call("get_claim"),
         call("list_sections", document="manual"),
-        call("read_section", claim_id=claim_id, document="wording", section="3"),
+        call("read_section", document="wording", section="3"),
         call(
             "record_decision",
-            claim_id=claim_id,
             decision=decision,
             payout=payout,
             reason="The reason.",

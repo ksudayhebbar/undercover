@@ -21,7 +21,7 @@ const PATH = "/api/claims/CLM-1003/sign-off";
 
 it("signs off as the signed-in handler", async () => {
   const fetchMock = stubApi({ [PATH]: {} });
-  renderFor(<SignOff claimId="CLM-1003" payout={3750} />);
+  renderFor(<SignOff claimId="CLM-1003" payout={3750} limit={1000} />);
   expect(screen.getByText("$3,750.00")).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "Sign off" }));
   await waitFor(() => {
@@ -44,7 +44,7 @@ it("says why the sign-off is refused", async () => {
     status: 409,
   });
   stubApi({}).mockResolvedValue(refused);
-  renderFor(<SignOff claimId="CLM-1003" payout={3750} />);
+  renderFor(<SignOff claimId="CLM-1003" payout={3750} limit={1000} />);
   fireEvent.click(screen.getByRole("button", { name: "Sign off" }));
   expect((await screen.findByRole("alert")).textContent).toBe(
     "Claim CLM-1003 is decided.",
@@ -52,7 +52,13 @@ it("says why the sign-off is refused", async () => {
 });
 
 it("tells a handler who can't sign off why", () => {
-  renderFor(<SignOff claimId="CLM-1003" payout={3750} />, marcus);
+  renderFor(<SignOff claimId="CLM-1003" payout={3750} limit={1000} />, marcus);
   expect(screen.getByText(/Ask a senior handler/)).toBeDefined();
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("says when the Gateway refused the payment", () => {
+  renderFor(<SignOff claimId="CLM-1003" payout={3750} limit={5000} />);
+  expect(screen.getByText(/The Gateway refused the payment of/)).toBeDefined();
+  expect(screen.queryByText(/over the approval limit/)).toBeNull();
 });

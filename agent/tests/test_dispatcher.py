@@ -69,7 +69,7 @@ def test_a_rate_limited_claim_carries_on_as_the_same_attempt(api, saver, error):
     steps = api.get("/api/claims/CLM-1001/steps").json()
     contents = [s["content"] for s in steps]
     assert sum(c.startswith("record_decision {") for c in contents) == 1
-    assert contents.count('get_claim {"claim_id": "CLM-1001"}') == 1
+    assert contents.count("get_claim {}") == 1
 
 
 @pytest.mark.usefixtures("short_queue")

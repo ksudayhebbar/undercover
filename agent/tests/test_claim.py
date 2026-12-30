@@ -6,25 +6,25 @@ from unittest.mock import MagicMock
 
 import httpx
 import pytest
-from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy import select
 
-from agent import claim, main
+from agent import claim, main, tools
 from agent import tracing as agent_tracing
+from agent.direct import Direct
 from agent.tests.conftest import (
+    JOB,
     BrokenModel,
     StoppingModel,
     call,
     decide,
     factory,
     replies,
+    script_for,
     work_alone,
 )
 from agent.tracing import tracing
 from backend import db
-
-JOB = claim.Job("CLM-1001", "CLM-1001-test", None)
 
 
 def detail(api, claim_id):
@@ -33,7 +33,7 @@ def detail(api, claim_id):
 
 def looking(times):
     """Script a model that never gets past reading the claim."""
-    return [call("get_claim", claim_id="CLM-1001") for _ in range(times)]
+    return [call("get_claim") for _ in range(times)]
 
 
 def thread_of(saver) -> RunnableConfig:
@@ -120,27 +120,18 @@ def test_steps_and_reads_are_recorded(api):
         *["tool_call", "tool_result"],
         "tool_result",
     ]
-    assert steps[0]["content"] == 'get_claim {"claim_id": "CLM-1001"}'
+    assert steps[0]["content"] == "get_claim {}"
     assert "9. Repeat claims" in steps[3]["content"]
     assert steps[5]["content"] == "Policy wording 3. Trip Delay"
     assert steps[6]["content"].startswith("read_section: 3. Trip Delay")
-    assert steps[-1]["content"] == "pay: paid $420.00"
+    assert steps[-1]["content"] == "pay_claim: paid $420.00"
 
 
-def test_an_unknown_section_is_refused(api):
-    found = claim.read_section.invoke(
-        {"claim_id": "CLM-1001", "document": "manual", "section": "99"}
-    )
-    assert found.startswith("Refused (404)")
-
-
-def test_a_backend_error_goes_back_to_the_model(api):
-    model = replies(call("get_claim", claim_id="CLM-9999"), AIMessage("Stopped."))
-    work_alone("CLM-1001", factory(model, decide("CLM-1001")))
+def test_an_unknown_section_goes_back_to_the_model(api):
+    unknown = call("read_section", document="manual", section="99")
+    work_alone("CLM-1001", factory(replies(unknown, *script_for("CLM-1001"))))
     steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
-    assert steps[2].startswith(
-        "get_claim: Error: GET /api/claims/CLM-9999: Refused (404)"
-    )
+    assert "Refused (404): No section 99" in steps[2]
 
 
 def test_a_provider_error_is_retried(api):
@@ -177,7 +168,6 @@ def test_thirty_model_calls_fit_in_the_graph(api, saver):
 def test_a_refused_decision_goes_back_to_the_model(api, monkeypatch):
     refused = call(
         "record_decision",
-        claim_id="CLM-1001",
         decision="approve",
         payout=-5,
         reason="",
@@ -240,9 +230,9 @@ def test_the_model_comes_from_the_version(api, monkeypatch):
 
 
 def test_the_payout_tool_applies_the_rules(api):
-    found = claim.calculate_payout.invoke(
+    by_name = {tool.name: tool for tool in tools.app_tools(JOB, Direct())}
+    found = by_name["calculate_payout"].invoke(
         {
-            "claim_id": "CLM-1001",
             "benefit": "trip_delay",
             "lines": [
                 {"description": "Hotel", "amount": 900, "kind": "hotel", "nights": 1}
@@ -255,9 +245,7 @@ def test_the_payout_tool_applies_the_rules(api):
 def test_a_claim_is_worked_with_the_payout_tool(api):
     lines = [{"description": "Hotel", "amount": 420, "kind": "expense"}]
     script = list(decide("CLM-1001").messages)
-    payout = call(
-        "calculate_payout", claim_id="CLM-1001", benefit="trip_delay", lines=lines
-    )
+    payout = call("calculate_payout", benefit="trip_delay", lines=lines)
     work_alone("CLM-1001", factory(replies(payout, *script)))
     steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
     assert '"payout": 420.0' in steps[2]
@@ -285,7 +273,8 @@ def test_a_claim_is_traced_in_the_session_of_its_thread(monkeypatch):
 
 
 def test_the_claim_agent_has_no_way_to_the_scores():
-    parts = ("check", "claim", "harness", "dispatcher", "main")
+    parts = ("check", "claim", "harness", "dispatcher", "main", "tools", "direct")
+    parts += ("gateway", "mcp_client")
     source = "".join(Path(f"agent/{part}.py").read_text() for part in parts)
     paths = re.findall(r'"(/api/[^"]*)"', source)
     assert "/api/claims/{claim_id}/configuration" in paths

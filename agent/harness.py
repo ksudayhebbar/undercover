@@ -1,6 +1,7 @@
 """The harness: works one claim from wherever it stands, and puts problems right."""
 
 from collections.abc import Callable
+from typing import Any
 
 from langchain_core.exceptions import ModelRateLimitError, ModelTimeoutError
 from langchain_core.language_models import BaseChatModel
@@ -8,6 +9,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from agent import claim, progress
 from agent.main import Configuration, call, configuration
+from agent.tools import Job
 
 ModelFactory = Callable[[Configuration], BaseChatModel]
 # The model may answer after a wait, so these leave the claim where it is
@@ -46,21 +48,28 @@ def work_claim(claim_id: str, run_id: int | None, make_model: ModelFactory) -> s
                     # Nobody signs off an evaluation's copy, so its work is over
                     checkpointer.delete_thread(thread["thread_id"])
                 return outcome(claim_id)
-            job = claim.Job(
-                claim_id,
-                thread["thread_id"],
-                run_id,
-                thread["round_id"],
-            )
-            problem = attempt(job, make_model, checkpointer)
+            problem = attempt(thread, run_id, make_model, checkpointer)
 
 
 def attempt(
-    job: claim.Job, make_model: ModelFactory, checkpointer: BaseCheckpointSaver[str]
+    thread: dict[str, Any],
+    run_id: int | None,
+    make_model: ModelFactory,
+    checkpointer: BaseCheckpointSaver[str],
 ) -> str:
     """Work a claim on its thread, and say what went wrong if it is not settled."""
     try:
-        version = configuration(job.claim_id)
+        version = configuration(thread["claim_id"])
+        job = Job(
+            claim_id=thread["claim_id"],
+            thread_id=thread["thread_id"],
+            policy_id=thread["policy_id"],
+            customer_id=thread["customer_id"],
+            version=version.version,
+            run_id=run_id,
+            round_id=thread["round_id"],
+            evaluation=thread["run_id"] is not None,
+        )
         llm = make_model(version)
         reply = claim.work(job, version.instructions, llm, checkpointer)
         return f"the agent stopped before finishing: {reply}"

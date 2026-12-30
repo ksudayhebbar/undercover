@@ -32,6 +32,14 @@ class BackendError(Exception):
         self.status = status
 
 
+class Refused(Exception):
+    """A tool the claim agent used was refused, by the app or the context layer."""
+
+
+class RefusedByGateway(Refused):
+    """The Gateway refused a call before it reached the app or the context layer."""
+
+
 class RoundStopped(Exception):
     """A handler stopped the round this work was for."""
 
@@ -49,7 +57,8 @@ def check_round(round_id: int | None) -> None:
 @lru_cache
 def backend() -> httpx.Client:
     """Return the client for the UnderCover backend."""
-    return httpx.Client(base_url=BACKEND_URL, timeout=BACKEND_TIMEOUT)
+    url = os.getenv("UNDERCOVER_API") or BACKEND_URL
+    return httpx.Client(base_url=url, timeout=BACKEND_TIMEOUT)
 
 
 def request(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
@@ -69,9 +78,16 @@ def call(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
     return response.json()
 
 
+def describe(detail: Any) -> str:
+    """Return the reason in a refusal, which is a list when the inputs are wrong."""
+    if isinstance(detail, str):
+        return detail
+    return "; ".join(f"{part['loc'][-1]}: {part['msg']}" for part in detail)
+
+
 def refusal(response: httpx.Response) -> str:
     """Describe a response the backend refused."""
-    return f"Refused ({response.status_code}): {response.json()['detail']}"
+    return f"Refused ({response.status_code}): {describe(response.json()['detail'])}"
 
 
 @dataclass(frozen=True)
