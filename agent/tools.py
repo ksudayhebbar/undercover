@@ -4,17 +4,31 @@ act on its own claim."""
 
 import json
 import os
-from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from langchain_core.tools import BaseTool, tool
+from langgraph.store.base import BaseStore
 from pydantic import BaseModel, Field
 
-from agent.direct import Direct
+from agent import memory
+from agent.direct import OPERATIONS, Direct
 from agent.gateway import Gateway
+from agent.main import Job
+from agent.steps import detailed, lookup
 
 APP = "undercover-app"
 CONTEXT = "undercover-context"
+CONTEXT_OPERATIONS = {
+    "lookup_term",
+    "describe_fields",
+    "get_plan",
+    "get_claim_rules",
+    "search_reference_data",
+    "search_documents",
+    "read_section",
+}
+# What the model reads, and the step the dashboard shows
+Looked = tuple[str, dict[str, Any]]
 Document = Literal["policy_wording", "claims_manual"]
 Benefit = Literal[
     "trip_cancellation",
@@ -76,21 +90,6 @@ def find_route() -> Route:
     """Return the route through the Gateway when it is set, or else straight there."""
     url = os.getenv("UNDERCOVER_GATEWAY_URL")
     return Gateway(url) if url else Direct()
-
-
-@dataclass(frozen=True)
-class Job:
-    """A claim to work: its thread, whose it is, the version of the configuration that
-    works it, and the run and round it is part of."""
-
-    claim_id: str
-    thread_id: str
-    policy_id: str
-    customer_id: str
-    version: int
-    run_id: int | None = None
-    round_id: int | None = None
-    evaluation: bool = False
 
 
 def claim_text(found: dict[str, Any]) -> str:
@@ -157,53 +156,60 @@ def app_tools(job: Job, route: Route) -> list[BaseTool]:
             "decided_by": f"UnderCover Agent, configuration version {job.version}",
         }
         status = route.call(APP, "record_decision", claim | made)["status"]
-        return f"Done: {status}", {"payout": round(payout, 2), "status": status}
+        state = {"payout": round(payout, 2), "status": status}
+        return f"Done: {status}", {"state": state}
 
     return [get_claim, get_policy, get_claim_history, calculate_payout, record_decision]
 
 
 def context_tools(route: Route) -> list[BaseTool]:
-    """Return the tools over the context layer, the business's own knowledge."""
+    """Return the tools over the context layer, the business's own knowledge. Each
+    answer has a step that says what was looked up and where it came from."""
 
-    def look_up(operation: str, **inputs: Any) -> str:
-        return json.dumps(route.call(CONTEXT, operation, inputs))
+    def look_up(operation: str, what: str, **inputs: Any) -> Looked:
+        answer = route.call(CONTEXT, operation, inputs)
+        return json.dumps(answer), {"step": lookup(what, answer)}
 
-    @tool
-    def lookup_term(term: str) -> str:
+    @tool(response_format="content_and_artifact")
+    def lookup_term(term: str) -> Looked:
         """Look up what a term means in the policy wording, such as "unattended"."""
-        return look_up("lookup_term", term=term)
+        return look_up("lookup_term", f'The term "{term}"', term=term)
 
-    @tool
-    def describe_fields(record: Literal["claim", "policy", "previous_claim"]) -> str:
+    @tool(response_format="content_and_artifact")
+    def describe_fields(record: Literal["claim", "policy", "previous_claim"]) -> Looked:
         """Look up what each field means in a claim, a policy or a previous claim."""
-        return look_up("describe_fields", record=record)
+        what = f"The fields of a {record.replace('_', ' ')}"
+        return look_up("describe_fields", what, record=record)
 
-    @tool
-    def get_plan(plan: Literal["economy", "premium", "first"]) -> str:
+    @tool(response_format="content_and_artifact")
+    def get_plan(plan: Literal["economy", "premium", "first"]) -> Looked:
         """Get a plan's limits, waiting periods and deductible, with the add-ons."""
-        return look_up("get_plan", plan=plan)
+        return look_up("get_plan", f"The {plan.title()} plan", plan=plan)
 
-    @tool
-    def get_claim_rules() -> str:
+    @tool(response_format="content_and_artifact")
+    def get_claim_rules() -> Looked:
         """Get the claim rules: the filing window, the pre-existing look-back, repeat
         claims and meals without receipts."""
-        return look_up("get_claim_rules")
+        return look_up("get_claim_rules", "The claim rules")
 
-    @tool
-    def search_reference_data(query: str) -> str:
+    @tool(response_format="content_and_artifact")
+    def search_reference_data(query: str) -> Looked:
         """Search outside facts on storms, strikes, places and product prices. A fact is
         found when it has every word of the query, so use one or two words."""
-        return look_up("search_reference_data", query=query)
+        return look_up("search_reference_data", f'A search for "{query}"', query=query)
 
-    @tool
-    def search_documents(query: str) -> str:
+    @tool(response_format="content_and_artifact")
+    def search_documents(query: str) -> Looked:
         """Search the policy wording and the claims manual for sections on a topic."""
-        return look_up("search_documents", query=query)
+        return look_up("search_documents", f'A search for "{query}"', query=query)
 
-    @tool
-    def read_section(document: Document, number: int) -> str:
+    @tool(response_format="content_and_artifact")
+    def read_section(document: Document, number: int) -> Looked:
         """Read one numbered section of the policy wording or the claims manual."""
-        return look_up("read_section", document=document, number=number)
+        inputs = {"document": document, "number": number}
+        answer = route.call(CONTEXT, "read_section", inputs)
+        what = f"Section {number}, {answer['title']}"
+        return json.dumps(answer), {"step": lookup(what, answer)}
 
     return [
         lookup_term,
@@ -216,6 +222,31 @@ def context_tools(route: Route) -> list[BaseTool]:
     ]
 
 
-def make_tools(job: Job, route: Route) -> list[BaseTool]:
-    """Return the claim agent's tools for one claim."""
-    return [*app_tools(job, route), *context_tools(route)]
+def memory_tool(job: Job, store: BaseStore) -> BaseTool:
+    """Return the tool that searches the agent's memory of a claim's customer."""
+
+    @tool(response_format="content_and_artifact")
+    def search_memory(query: str) -> Looked:
+        """Search what we remember about this claim's customer from their earlier
+        claims."""
+        found = memory.search(store, job, query)
+        result = "\n\n".join(found) or "Nothing found"
+        step = detailed("memory_search", f'A search for "{query}"', result, [])
+        return json.dumps({"memories": found}), {"step": step}
+
+    return search_memory
+
+
+def name_on(route: Route, tool_name: str) -> str:
+    """Return a tool's name on a route. The agent's memory is on neither."""
+    if tool_name in OPERATIONS:
+        return route.name(APP, tool_name)
+    if tool_name in CONTEXT_OPERATIONS:
+        return route.name(CONTEXT, tool_name)
+    return tool_name
+
+
+def make_tools(job: Job, route: Route, store: BaseStore | None) -> list[BaseTool]:
+    """Return the claim agent's tools for one claim, with a memory if it has one."""
+    remembering = [memory_tool(job, store)] if store else []
+    return [*app_tools(job, route), *context_tools(route), *remembering]

@@ -12,8 +12,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import check, claim, dispatcher, main, progress
 from agent.harness import work_claim
+from agent.main import Job
 from agent.tests.gateway import serve
-from agent.tools import Job
 from backend import db
 from backend.main import app
 from backend.tests.sign_in import AGENT, signed_in, trust
@@ -46,6 +46,7 @@ def api(tmp_path, monkeypatch, saver) -> Iterator[TestClient]:
     serve(monkeypatch, build_server())
     trust(monkeypatch)
     stub_judge(monkeypatch)
+    monkeypatch.delenv("UNDERCOVER_MEMORY_ID", raising=False)
     for name in ("MODEL_NAME", "UNDERCOVER_GATEWAY_URL", "UNDERCOVER_CONTEXT"):
         monkeypatch.delenv(name, raising=False)
     with TestClient(app, headers={**signed_in(), **AGENT}) as client:

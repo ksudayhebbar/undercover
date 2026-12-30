@@ -28,12 +28,43 @@ export interface Document {
   content: string;
 }
 
+export interface Calculation {
+  lines: { step: string; amount: number }[];
+  payout: number;
+}
+
 export interface Decision {
   decision: DecisionKind;
   payout: number;
   reason: string;
   section: string;
+  calculation: Calculation | null;
+  decided_by: string;
+  manual_version: string;
   decided_at: string;
+}
+
+export interface Source {
+  file: string;
+  system: string;
+  owner: string;
+  reviewed: string;
+}
+
+export interface Step {
+  id: number;
+  kind:
+    | "check"
+    | "tool_call"
+    | "tool_result"
+    | "reply"
+    | "lookup"
+    | "memory_search"
+    | "memory_save"
+    | "refusal";
+  content: string;
+  detail: { result: string; sources: Source[]; by_gateway: boolean } | null;
+  created_at: string;
 }
 
 export interface Payment {

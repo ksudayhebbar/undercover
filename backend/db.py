@@ -140,6 +140,7 @@ steps = Table(
     Column("claim_id", Text, nullable=False, index=True),
     Column("kind", Text, nullable=False),
     Column("content", Text, nullable=False),
+    Column("detail", JSON(none_as_null=True)),
     created("created_at"),
 )
 held_out_claims = Table(

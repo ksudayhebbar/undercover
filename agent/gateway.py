@@ -10,7 +10,7 @@ from botocore.awsrequest import AWSRequest
 from mcp.shared.exceptions import McpError
 
 from agent import mcp_client
-from agent.main import RefusedByGateway
+from agent.main import BY_GATEWAY, RefusedByGateway
 
 DENIED = "Tool Execution Denied"
 SIGNED = ("Authorization", "X-Amz-Date", "X-Amz-Security-Token")
@@ -68,6 +68,6 @@ class Gateway:
             return mcp_client.call_tool(self.url, name, inputs, self.auth)
         except McpError as error:
             if error.error.message.startswith(DENIED):
-                problem = f"Refused by the Gateway: {error.error.message}"
+                problem = f"{BY_GATEWAY}: {error.error.message}"
                 raise RefusedByGateway(problem) from None
             raise

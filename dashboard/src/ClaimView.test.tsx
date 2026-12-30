@@ -1,4 +1,4 @@
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ClaimView } from "./ClaimView";
 import { detail, renderFor, stubApi } from "./fixtures";
@@ -22,6 +22,15 @@ it("shows the claim in full with its decision", async () => {
   expect(screen.getByText("None")).toBeDefined();
   expect(screen.getByText(/Bag late/)).toBeDefined();
   expect(screen.getByText("Paid")).toBeDefined();
+  const lines = within(screen.getByRole("table", { name: "Calculation" }));
+  expect(lines.getByText("Less the deductible")).toBeDefined();
+  expect(lines.getByText("-$50.00")).toBeDefined();
+  expect(lines.getByText("$420.00")).toBeDefined();
+  expect(
+    screen.getByText("UnderCover Agent, configuration version 1"),
+  ).toBeDefined();
+  expect(screen.getByText("Version 2026.2")).toBeDefined();
+  expect(screen.getByText(/Dec 1\d, 2026, /)).toBeDefined();
 });
 
 it("shows a claim with no decision yet", async () => {
@@ -109,4 +118,17 @@ it("has no sign-off on an evaluation's copy", async () => {
       .getByRole("link", { name: "Back to the evaluation" })
       .getAttribute("href"),
   ).toBe("#/scoreboard/3");
+});
+
+it("shows a decline with no calculation", async () => {
+  const decision = {
+    ...detail.decision,
+    decision: "decline",
+    payout: 0,
+    calculation: null,
+  };
+  stubApi({ "/api/claims/CLM-1001": { ...detail, decision, payment: null } });
+  renderFor(<ClaimView claimId="CLM-1001" />);
+  expect(await screen.findByText("Decline")).toBeDefined();
+  expect(screen.queryByRole("table", { name: "Calculation" })).toBeNull();
 });

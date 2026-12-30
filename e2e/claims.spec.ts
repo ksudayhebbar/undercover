@@ -3,6 +3,13 @@ import { decide } from "./decide";
 import { signIn } from "./sign-in";
 import { test } from "./test";
 
+const MANUAL = {
+  file: "claims_manual.md",
+  system: "Claims operations",
+  owner: "Head of claims operations",
+  reviewed: "2026-09-01",
+};
+
 async function work(
   request: APIRequestContext,
   claimId: string,
@@ -19,7 +26,17 @@ async function work(
       steps: [
         {
           kind: "tool_call",
-          content: `get_claim {"claim_id": "${claimId}"}`,
+          content: "get_claim {}",
+          detail: null,
+        },
+        {
+          kind: "lookup",
+          content: "Section 6, Working out the payout",
+          detail: {
+            result: "The section as the agent read it",
+            sources: [MANUAL],
+            by_gateway: false,
+          },
         },
       ],
     },
@@ -45,10 +62,17 @@ test("a decided claim shows its decision, steps and payment", async ({
     page.getByText("A stub decision for the end-to-end tests."),
   ).toBeVisible();
   await expect(page.getByText("Section 3, Trip Delay")).toBeVisible();
-  await expect(
-    page.getByText('get_claim {"claim_id": "CLM-1001"}'),
-  ).toBeVisible();
+  await expect(page.getByText("get_claim {}")).toBeVisible();
   await expect(page.getByText("Paid $420.00")).toBeVisible();
+  const context = page.getByRole("region", { name: "Context used" });
+  await expect(context.getByText("claims_manual.md")).toBeVisible();
+  await expect(
+    context.getByText("Section 6, Working out the payout"),
+  ).toBeVisible();
+  const calculation = page.getByRole("table", { name: "Calculation" });
+  await expect(calculation.getByText("Less the deductible")).toBeVisible();
+  await expect(calculation.getByText("$420.00")).toBeVisible();
+  await expect(page.getByText("Version 2026.2")).toBeVisible();
   await expect(page.getByText("Decided", { exact: true })).toBeVisible();
 });
 

@@ -8,8 +8,7 @@ from langchain_core.language_models import BaseChatModel
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from agent import claim, progress
-from agent.main import Configuration, call, configuration
-from agent.tools import Job
+from agent.main import Configuration, Job, call, configuration
 
 ModelFactory = Callable[[Configuration], BaseChatModel]
 # The model may answer after a wait, so these leave the claim where it is

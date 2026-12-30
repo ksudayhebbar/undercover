@@ -71,6 +71,15 @@ export const detail: ClaimDetail = {
     payout: 420,
     reason: "Covered by trip delay.",
     section: "Section 3, Trip Delay",
+    calculation: {
+      lines: [
+        { step: "Airport hotel", amount: 470 },
+        { step: "Less the deductible", amount: -50 },
+      ],
+      payout: 420,
+    },
+    decided_by: "UnderCover Agent, configuration version 1",
+    manual_version: "2026.2",
     decided_at: "2026-12-18T04:35:10Z",
   },
   payment: {

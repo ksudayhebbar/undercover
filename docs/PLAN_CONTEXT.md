@@ -74,22 +74,22 @@ Five phases, one for each step of the brief, then the live checks. Each phase en
 
 - `agent/memory.py` with `AgentCoreMemoryStore`; a `remember` node after the decision; `search_memory(query)`
 - `backend/instructions/claim.md` rewritten as goals, naming the new sources and tools
-- [ ] pytest, with a stand-in store: two events after a decision, with no story and no documents in them
-- [ ] pytest: nothing is saved for a claim the check referred, for an evaluation's copy or when there's no decision
-- [ ] pytest: a search stays with the claim's customer and leaves out this claim's own summary
-- [ ] pytest: no `search_memory` when memory is off or in an evaluation
-- [ ] pytest: when AgentCore can't be reached, the decision stands and a search returns a refusal
-- [ ] pytest: a claim carried on after a restart doesn't save twice
+- [x] pytest, with a stand-in store: two events after a decision, with no story and no documents in them
+- [x] pytest: nothing is saved for a claim the check referred, for an evaluation's copy or when there's no decision
+- [x] pytest: a search stays with the claim's customer and leaves out this claim's own summary
+- [x] pytest: no `search_memory` when memory is off or in an evaluation
+- [x] pytest: when AgentCore can't be reached, the decision stands and a search returns a refusal
+- [x] pytest: a claim carried on after a restart doesn't save twice
 
 ## Phase 5: Every step on the claim page
 
 - Step kinds `lookup`, `memory_search`, `memory_save` and `refusal`, in the app, the agent and the dashboard. `lookup` replaces `read`
 - The Context used panel in place of Sections read, and the whole record in the decision panel
-- [ ] vitest: each kind of step; a refusal stands out and names the Gateway when it was the Gateway's
-- [ ] vitest: the Context used panel lists each lookup once, by file, with its source
-- [ ] vitest: the decision panel shows the calculation line by line, the maker, the time and the manual's version
-- [ ] pytest: on the Gateway's route, steps carry the Gateway's names
-- [ ] Playwright: a claim with a lookup and a calculation shows both
+- [x] vitest: each kind of step; a refusal stands out and names the Gateway when it was the Gateway's
+- [x] vitest: the Context used panel lists each lookup once, by file, with its source
+- [x] vitest: the decision panel shows the calculation line by line, the maker, the time and the manual's version
+- [x] pytest: on the Gateway's route, steps carry the Gateway's names
+- [x] Playwright: a claim with a lookup and a calculation shows both
 
 ## Live checks and docs
 

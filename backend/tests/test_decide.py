@@ -189,7 +189,7 @@ WORK = {
 
 
 def test_steps(client):
-    step = {"kind": "reply", "content": "Hi"}
+    step = {"kind": "reply", "content": "Hi", "detail": None}
     client.post("/api/claims/CLM-1001/work", json={**WORK, "steps": [step]})
     steps = client.get("/api/claims/CLM-1001/steps").json()
     assert [(s["kind"], s["content"]) for s in steps] == [("reply", "Hi")]
@@ -265,3 +265,17 @@ def test_a_decline_or_a_referral_has_no_calculation(client, decision):
     record(client, "CLM-1005", decision=decision, payout=0)
     found = client.get("/api/claims/CLM-1005").json()["decision"]
     assert (found["calculation"], found["manual_version"]) == (None, "2026.2")
+
+
+def test_a_lookup_keeps_its_source(client):
+    source = {"file": "plans.yaml", "system": "Policy administration"}
+    source |= {"owner": "Product", "reviewed": "2026-09-01"}
+    detail = {"result": "{}", "sources": [source], "by_gateway": False}
+    step = {"kind": "lookup", "content": "The First plan", "detail": detail}
+    sent = client.post("/api/claims/CLM-1001/work", json={**WORK, "steps": [step]})
+    assert sent.is_success
+    (kept,) = client.get("/api/claims/CLM-1001/steps").json()
+    assert (kept["kind"], kept["detail"]) == ("lookup", detail)
+    step["kind"] = "read"
+    refused = client.post("/api/claims/CLM-1001/work", json={**WORK, "steps": [step]})
+    assert refused.status_code == 422

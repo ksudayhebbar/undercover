@@ -1,6 +1,7 @@
 """The claim agent: a graph that works one claim and saves its progress."""
 
 import time
+from functools import partial
 from typing import Annotated, Any, NotRequired, TypedDict
 
 import httpx
@@ -19,25 +20,28 @@ from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolInvocationError
+from langgraph.runtime import Runtime
+from langgraph.store.base import BaseStore
 from langgraph.types import RetryPolicy
 
-from agent import check
+from agent import check, memory
 from agent.main import (
     RETRY_DELAY,
+    Job,
     Refused,
     RefusedByGateway,
     RoundStopped,
     call,
     check_round,
-    steps,
 )
+from agent.steps import Step, detailed, refusal, step, steps
 from agent.tools import (
     APP,
-    Job,
     Route,
     claim_text,
     find_route,
     make_tools,
+    name_on,
 )
 from agent.tracing import tracing
 
@@ -67,7 +71,7 @@ class Recorder:
         self.job = job
         self.last = time.perf_counter()
 
-    def record(self, found: list[dict[str, str]], reply: AIMessage | None) -> None:
+    def record(self, found: list[Step], reply: AIMessage | None) -> None:
         """Record some steps, with the model reply they came from if there was one."""
         now = time.perf_counter()
         usage = (reply.response_metadata.get("token_usage") if reply else None) or {}
@@ -109,27 +113,46 @@ def after_agent(state: ClaimState) -> str:
 
 
 def after_tools(state: ClaimState) -> str:
-    """Carry on until there is a decision, then pay what needs no sign-off. The backend
-    pays the rest when a handler signs off."""
-    match state.get("status"):
-        case None:
-            return "agent"
-        case "in_progress":
-            return "pay"
-        case _:
-            return END
+    """Carry on until there is a decision."""
+    return "remember" if state.get("status") else "agent"
 
 
-def make_payment(route: Route, claim_id: str, payout: float) -> tuple[str, str]:
-    """Pay a claim, and return its status and what happened. A payment the Gateway
+def after_remember(state: ClaimState) -> str:
+    """Pay what needs no sign-off. The backend pays the rest after a sign-off."""
+    return "pay" if state.get("status") == "in_progress" else END
+
+
+def refer(claim_id: str, reason: str) -> str:
+    """Refer a claim with an instruction in it, and return the claim's status."""
+    referral = {
+        "decision": "refer",
+        "payout": 0,
+        "reason": reason,
+        "section": "Security check",
+        "decided_by": "Security check",
+    }
+    return call("POST", f"/api/claims/{claim_id}/decision", referral)["status"]
+
+
+def make_payment(route: Route, claim_id: str, payout: float) -> tuple[str, Step]:
+    """Pay a claim, and return its status and the step it took. A payment the Gateway
     refuses waits for a handler's sign-off."""
-    inputs = {"claim_id": claim_id, "amount": payout}
+    name = name_on(route, "pay_claim")
     try:
+        inputs = {"claim_id": claim_id, "amount": payout}
         paid = route.call(APP, "pay_claim", inputs)
     except RefusedByGateway as refused:
         held = call("POST", f"/api/claims/{claim_id}/hold")
-        return held["status"], str(refused)
-    return paid["status"], f"paid ${payout:,.2f}"
+        return held["status"], refusal(name, str(refused))
+    return paid["status"], step("tool_result", f"{name}: paid ${payout:,.2f}")
+
+
+def remember(store: BaseStore, job: Job, recorder: Recorder) -> None:
+    """Save the claim and its decision to the memory of its customer."""
+    found = call("GET", f"/api/claims/{job.claim_id}")
+    if saved := memory.save(store, job, found):
+        what = "This claim and its decision"
+        recorder.record([detailed("memory_save", what, saved, [])], None)
 
 
 def retry(attempts: int, on: Any) -> RetryPolicy:
@@ -139,36 +162,40 @@ def retry(attempts: int, on: Any) -> RetryPolicy:
     )
 
 
+def add_edges(builder: StateGraph[ClaimState]) -> None:
+    """Say which part of the graph follows which."""
+    builder.add_edge(START, "security_check")
+    builder.add_conditional_edges("security_check", after_check, ["agent", END])
+    builder.add_conditional_edges("agent", after_agent, ["tools", END])
+    builder.add_conditional_edges("tools", after_tools, ["agent", "remember"])
+    builder.add_conditional_edges("remember", after_remember, ["pay", END])
+    builder.add_edge("pay", END)
+
+
 def build_graph(
     job: Job, llm: BaseChatModel, checkpointer: BaseCheckpointSaver[str]
 ) -> CompiledStateGraph[ClaimState, None, ClaimState, ClaimState]:
     """Build the graph that works a claim."""
     route = find_route()
-    claim_tools = make_tools(job, route)
+    store = memory.find_store(job)
+    claim_tools = make_tools(job, route, store)
     model_with_tools = llm.bind_tools(claim_tools)
     tool_node = ToolNode(claim_tools, handle_tool_errors=tool_error)
     recorder = Recorder(job)
+    name_of = partial(name_on, route)
 
     def security_check(state: ClaimState) -> dict[str, str]:
         """Refer a claim that tries to instruct us, before the agent's model sees it."""
         check_round(job.round_id)
-        path = f"/api/claims/{state['claim_id']}"
-        claim = claim_text(call("GET", path))
+        claim = claim_text(call("GET", f"/api/claims/{state['claim_id']}"))
 
         def record(content: str, reply: AIMessage) -> None:
-            recorder.record([{"kind": "check", "content": content}], reply)
+            recorder.record([step("check", content)], reply)
 
         found = check.screen(claim, record)
         if not found.instructions_found:
             return {}
-        referral = {
-            "decision": "refer",
-            "payout": 0,
-            "reason": found.reason,
-            "section": "Security check",
-            "decided_by": "Security check",
-        }
-        return {"status": call("POST", f"{path}/decision", referral)["status"]}
+        return {"status": refer(state["claim_id"], found.reason)}
 
     def agent(state: ClaimState) -> dict[str, Any]:
         """Call the model with the conversation so far."""
@@ -176,22 +203,28 @@ def build_graph(
         if state["model_calls"] >= MODEL_CALL_LIMIT:
             raise TooManyModelCalls(f"{MODEL_CALL_LIMIT} model calls and no decision")
         reply = model_with_tools.invoke(state["messages"])
-        recorder.record(steps(reply), reply)
+        recorder.record(steps(reply, name_of), reply)
         return {"messages": [reply], "model_calls": state["model_calls"] + 1}
 
     def tools(state: ClaimState) -> dict[str, Any]:
         """Run the tools the model asked for, keeping the decision once it is made."""
         results = tool_node.invoke({"messages": state["messages"]})["messages"]
-        recorder.record([step for m in results for step in steps(m)], None)
-        decided = next((m.artifact for m in results if m.artifact), {})
+        recorder.record([s for m in results for s in steps(m, name_of)], None)
+        artifacts = [m.artifact for m in results if m.artifact]
+        decided = next((a["state"] for a in artifacts if "state" in a), {})
         return {"messages": results, **decided}
 
     def pay(state: ClaimState) -> dict[str, str]:
         """Pay the claim. The backend counts a repeat as done."""
-        status, result = make_payment(route, state["claim_id"], state["payout"])
-        content = f"{route.name(APP, 'pay_claim')}: {result}"
-        recorder.record([{"kind": "tool_result", "content": content}], None)
+        status, taken = make_payment(route, state["claim_id"], state["payout"])
+        recorder.record([taken], None)
         return {"status": status}
+
+    def save(state: ClaimState, runtime: Runtime[None]) -> dict[str, str]:
+        """Remember the claim, when there is a memory."""
+        if runtime.store:
+            remember(runtime.store, job, recorder)
+        return {}
 
     dropped = retry(3, httpx.TransportError)
     failed = retry(4, lambda error: not isinstance(error, SETTLED_ELSEWHERE))
@@ -199,14 +232,11 @@ def build_graph(
     builder.add_node("security_check", security_check, retry_policy=dropped)
     builder.add_node("agent", agent, retry_policy=failed)
     builder.add_node("tools", tools, retry_policy=dropped)
+    builder.add_node("remember", save, retry_policy=dropped)
     builder.add_node("pay", pay, retry_policy=dropped)
 
-    builder.add_edge(START, "security_check")
-    builder.add_conditional_edges("security_check", after_check, ["agent", END])
-    builder.add_conditional_edges("agent", after_agent, ["tools", END])
-    builder.add_conditional_edges("tools", after_tools, ["agent", "pay", END])
-    builder.add_edge("pay", END)
-    return builder.compile(checkpointer=checkpointer)
+    add_edges(builder)
+    return builder.compile(checkpointer=checkpointer, store=store)
 
 
 def beginning(claim_id: str, instructions: str) -> ClaimState:

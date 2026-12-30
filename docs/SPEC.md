@@ -10,12 +10,18 @@ UnderCover sells travel insurance on three plans: Economy, Premium and First. Ou
 
 We want an AI agent, the UnderCover Agent, to work the queue the way a handler does. For each claim it should:
 
-- read the claim and the customer's policy and claim history, and look up the sections of the policy wording and the claims manual it needs
+- read the claim and the customer's policy and claim history, and look up what it needs in the context layer
 - approve, decline or refer the claim
 - work out the payout when it approves
 - explain the decision in two or three sentences, along with the relevant section of the policy
 
 Our goal is to handle claims straight through, as accurately as our handlers do.
+
+## What the agent works from
+
+- **The context layer** is the business's own knowledge, in `context/`: what terms and fields mean, the plans, the claim rules, reference data from outside, the policy wording and the claims manual. Data governance owns it and the agent only reads it. Every answer says which file it came from, with the file's system, owner and review date.
+- **Memory** is the agent's own notes on each customer. When it decides a claim, it saves the claim's summary, benefit, date, place and items, and its decision, never the story or the documents. It searches only the memories of the claim's customer. Nothing is saved for a claim the check for hidden instructions referred, and evaluations don't use memory. The claim history in our records is what counts for repeat claims.
+- **Our records** are the claims, policies, customers, decisions and payments. The agent acts only on its own claim and reads only its own customer's data.
 
 ## Working the queue
 
@@ -50,8 +56,8 @@ The improver can't change the objectives, the noise and tolerance, the spending 
 - The queue, with where each claim stands: waiting, in progress, waiting for sign-off, decided or left for a handler.
 - The latest dispatch: each of its claims and where it stands, its model cost and time, and its summary when it finishes.
 - The scoreboard: each evaluation, newest first, with how often the agent matched our handlers, what its mistakes cost, how many claims went straight through, the judge's average grade, and its model cost and time. Each opens to its claims, with the handler's decision beside the agent's.
-- Each claim in full, with the agent's decision and its reasons, and the sections the agent read.
-- What the agent is doing on a claim while it works, step by step.
+- Each claim in full, with the whole decision record and its calculation line by line, and the context the agent used, by file, with each file's source.
+- What the agent is doing on a claim while it works, step by step: its tool calls, what it looked up and where that came from, its searches of memory and what it saved, and anything refused, saying when the Gateway refused it.
 - The claim agent's current configuration, and every version with its held-out scores and what it changed.
 - Where a round of improvement has got to, any proposal waiting for a decision, the rounds so far with their verdicts and costs, and the recipe's versions.
 - The platform's settings, which a senior handler can change, each change with who made it and when.
@@ -59,6 +65,8 @@ The improver can't change the objectives, the noise and tolerance, the spending 
 ## Rules
 
 - A payout over the approval limit, a setting that starts at $1,000, needs a senior handler's sign-off. A new limit applies to the decisions recorded after it. The agent can approve such a claim, but the payment waits until a handler signs off. The system refuses any payment the agent asks for over the limit as it is at that moment, whatever the claim. If the limit drops between a decision and its payment, the claim is left for a handler.
+- When the agent works through the AgentCore Gateway, the Gateway's own Policy also refuses payments over $1,000. An approved payment it refuses waits for a handler's sign-off.
+- Every decision record holds the decision, the payout, the calculation, the section relied on, a reason, who or what made it, when, and the claims manual's version. A record that falls short is refused. An approval's payout must equal the latest calculation of that attempt.
 - A second model checks every claim for instructions hidden in what the customer wrote, before the claim agent reads it. A claim that has one goes to a handler as a referral, with the reason, and the claim agent never sees it. The improver can't change this check or turn it off.
 - Decisions follow the policy wording, and the claims manual where the wording leaves something open.
 - Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them. The improver reads those on the evaluation set, and of the held-out set it sees the scores only.
@@ -66,7 +74,7 @@ The improver can't change the objectives, the noise and tolerance, the spending 
 
 ## Our records
 
-Everything is in `data/`, described in `data/README.md`: the claims queue, the policies, the customers, the plans, the handlers, the policy wording and the claims manual. The held-out claims in `data/evals/` are for checking the agent later and stay out of the queue.
+Everything is in `data/`, described in `data/README.md`: the claims queue, the policies, the customers, and the handlers. The plans, the policy wording and the claims manual are in `context/`, with the rest of the context layer. The held-out claims in `data/evals/` are for checking the agent later and stay out of the queue.
 
 ## Not for now
 

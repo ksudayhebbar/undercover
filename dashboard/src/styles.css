@@ -680,7 +680,7 @@ dd {
 
 .step {
   display: grid;
-  grid-template-columns: 4.5rem minmax(0, 1fr);
+  grid-template-columns: 6.5rem minmax(0, 1fr);
   gap: 0.5rem;
   padding: 0.4rem 0;
   overflow-wrap: anywhere;
@@ -698,6 +698,17 @@ dd {
 .step .mono,
 .step pre {
   font-size: 0.85rem;
+}
+
+.step-refusal {
+  background: var(--removed);
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
+}
+
+.step-refusal .step-kind {
+  color: var(--bad);
+  font-weight: 600;
 }
 
 .sign-off {

@@ -127,9 +127,36 @@ class Payment(BaseModel):
     amount: float = Field(gt=0)
 
 
+class Source(BaseModel):
+    """A context file, with the system it comes from and its owner."""
+
+    file: str
+    system: str
+    owner: str
+    reviewed: str
+
+
+class Detail(BaseModel):
+    """What a lookup or the memory gave and where it came from, or who refused."""
+
+    result: str
+    sources: list[Source]
+    by_gateway: bool
+
+
 class Step(BaseModel):
-    kind: Literal["check", "tool_call", "tool_result", "reply", "read"]
+    kind: Literal[
+        "check",
+        "tool_call",
+        "tool_result",
+        "reply",
+        "lookup",
+        "memory_search",
+        "memory_save",
+        "refusal",
+    ]
     content: str
+    detail: Detail | None
 
 
 class Work(BaseModel):

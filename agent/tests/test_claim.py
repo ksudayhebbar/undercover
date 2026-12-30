@@ -110,12 +110,20 @@ def test_steps_and_reads_are_recorded(api):
     steps = api.get("/api/claims/CLM-1001/steps").json()
     assert steps.pop(0)["kind"] == "check"
     assert [s["kind"] for s in steps] == [
-        *["tool_call", "tool_result"] * 4,
+        *["tool_call", "tool_result"] * 2,
+        *["tool_call", "lookup"],
+        *["tool_call", "tool_result"],
         "tool_result",
     ]
     assert steps[0]["content"] == "get_claim {}"
     assert '"payout": 420.0' in steps[3]["content"]
-    assert '"title": "Trip Delay"' in steps[5]["content"]
+    assert steps[5]["content"] == "Section 3, Trip Delay"
+    detail = steps[5]["detail"]
+    assert "We pay when your carrier delays you" in detail["result"]
+    (source,) = detail["sources"]
+    assert (source["file"], source["owner"]) == ("policy_wording.md", "Legal")
+    assert source["system"] == "Published policy documents"
+    assert steps[4]["detail"] is None
     assert steps[-1]["content"] == "pay_claim: paid $420.00"
 
 
@@ -176,8 +184,10 @@ def test_an_approval_with_no_calculation_is_put_right(api):
     too_soon = script_for("CLM-1001")[-1]
     model = replies(too_soon, *script_for("CLM-1001"))
     assert work_alone("CLM-1001", factory(model)).endswith("$420.00, decided")
-    steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
-    assert "section 14: an approval needs its calculation" in steps[2]
+    steps = api.get("/api/claims/CLM-1001/steps").json()
+    assert steps[2]["kind"] == "refusal"
+    assert steps[2]["detail"]["by_gateway"] is False
+    assert "section 14: an approval needs its calculation" in steps[2]["content"]
 
 
 def test_a_dropped_connection_is_tried_again(api, monkeypatch):
@@ -277,7 +287,7 @@ def test_a_claim_is_traced_in_the_session_of_its_thread(monkeypatch):
 
 def test_the_claim_agent_has_no_way_to_the_scores():
     parts = ("check", "claim", "harness", "dispatcher", "main", "tools", "direct")
-    parts += ("gateway", "mcp_client")
+    parts += ("gateway", "mcp_client", "memory", "steps")
     source = "".join(Path(f"agent/{part}.py").read_text() for part in parts)
     paths = re.findall(r'"(/api/[^"]*)"', source)
     assert "/api/claims/{claim_id}/configuration" in paths

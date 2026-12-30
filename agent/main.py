@@ -1,13 +1,11 @@
 """What the parts of the agent share: the backend, the model and the steps shown."""
 
-import json
 import os
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
 import httpx
-from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
@@ -30,6 +28,9 @@ class BackendError(Exception):
         super().__init__(message)
         self.detail = detail or message
         self.status = status
+
+
+BY_GATEWAY = "Refused by the Gateway"
 
 
 class Refused(Exception):
@@ -100,6 +101,21 @@ class Configuration:
     effort: str
 
 
+@dataclass(frozen=True)
+class Job:
+    """A claim to work: its thread, whose it is, the version of the configuration that
+    works it, and the run and round it is part of."""
+
+    claim_id: str
+    thread_id: str
+    policy_id: str
+    customer_id: str
+    version: int
+    run_id: int | None = None
+    round_id: int | None = None
+    evaluation: bool = False
+
+
 def configuration(claim_id: str) -> Configuration:
     """Return the version to work a claim with."""
     return Configuration(**call("GET", f"/api/claims/{claim_id}/configuration"))
@@ -140,18 +156,3 @@ def improver_model() -> ChatOpenAI:
 def check_model() -> ChatOpenAI:
     """Return the model that checks a claim for hidden instructions."""
     return fixed_model(CHECK_MODEL, "none")
-
-
-def steps(message: BaseMessage) -> list[dict[str, str]]:
-    """Turn one message from an agent into the steps the dashboard shows."""
-    if isinstance(message, ToolMessage):
-        return [{"kind": "tool_result", "content": f"{message.name}: {message.text}"}]
-    found = []
-    if message.text:
-        found.append({"kind": "reply", "content": message.text})
-    if isinstance(message, AIMessage):
-        found += [
-            {"kind": "tool_call", "content": f"{c['name']} {json.dumps(c['args'])}"}
-            for c in message.tool_calls
-        ]
-    return found

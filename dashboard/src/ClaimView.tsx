@@ -1,88 +1,12 @@
-import {
-  day,
-  label,
-  money,
-  time,
-  type ClaimDetail,
-  type Decision,
-} from "./api";
+import { day, label, money, type ClaimDetail } from "./api";
+import { DecisionPanel } from "./DecisionPanel";
 import { PageHeader } from "./PageHeader";
-import { useHandlerName } from "./session";
-import { SignOff } from "./SignOff";
 import { StatusBadge } from "./StatusBadge";
 import { Steps } from "./Steps";
 import { usePolling } from "./usePolling";
 
 // A signed-off payment should show within seconds
 const CLAIM_POLL_MS = 1000;
-
-function PaymentLine({
-  decision,
-  detail,
-}: Readonly<{ decision: Decision; detail: ClaimDetail }>) {
-  const { payment, claim, run_id } = detail;
-  const nameOf = useHandlerName();
-  if (payment) {
-    return (
-      <p>
-        Paid <span className="mono">{money(payment.amount)}</span>
-        {payment.signed_off_by &&
-          payment.signed_off_at &&
-          ` after sign-off by ${nameOf(payment.signed_off_by)} on ${time(payment.signed_off_at)}`}
-      </p>
-    );
-  }
-  if (decision.decision !== "approve") return null;
-  if (run_id !== null && claim.status === "awaiting_sign_off") {
-    return (
-      <p>
-        {decision.payout > detail.approval_limit
-          ? "Over the approval limit."
-          : "The Gateway refused the payment."}{" "}
-        An evaluation's copy is never paid.
-      </p>
-    );
-  }
-  if (claim.status === "awaiting_sign_off") {
-    return (
-      <SignOff
-        claimId={claim.claim_id}
-        payout={decision.payout}
-        limit={detail.approval_limit}
-      />
-    );
-  }
-  return <p>Not paid yet</p>;
-}
-
-function DecisionPanel({
-  decision,
-  detail,
-}: Readonly<{
-  decision: Decision | null;
-  detail: ClaimDetail;
-}>) {
-  return (
-    <section className="panel">
-      <h2>Decision</h2>
-      {decision ? (
-        <>
-          <p className="decision">
-            <span className={`verdict verdict-${decision.decision}`}>
-              {label(decision.decision)}
-            </span>{" "}
-            <span className="mono">{money(decision.payout)}</span>
-          </p>
-          <p>{decision.reason}</p>
-          <p className="muted">{decision.section}</p>
-          <PaymentLine decision={decision} detail={detail} />
-        </>
-      ) : (
-        <p>No decision yet</p>
-      )}
-    </section>
-  );
-}
 
 export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
   const { data: detail, error } = usePolling<ClaimDetail>(
