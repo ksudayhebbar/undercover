@@ -83,6 +83,8 @@ claims = Table(
     # An evaluation works copies, which belong to its run and stay out of the queue
     Column("run_id", Integer),
     Column("copy_of", Text),
+    # The latest payout worked out in this attempt
+    Column("calculation", JSON(none_as_null=True)),
     Column("data", JSON, nullable=False),
 )
 records = Table(
@@ -106,7 +108,11 @@ decisions = Table(
     Column("decision", Text, nullable=False),
     money("payout"),
     Column("reason", Text, nullable=False),
-    Column("policy_section", Text, nullable=False),
+    Column("section", Text, nullable=False),
+    # An approval's, and none for a decline or a referral
+    Column("calculation", JSON(none_as_null=True)),
+    Column("decided_by", Text, nullable=False),
+    Column("manual_version", Text, nullable=False),
     # The limit when it was made, which a later change of the setting leaves alone
     money("approval_limit"),
     created("decided_at"),

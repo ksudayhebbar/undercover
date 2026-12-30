@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import delete
 
 from backend import db
+from backend.tests.decisions import record
 
 ANSWERS = {made["claim_id"]: made for name in db.ANSWER_KEY for made in db.load(name)}
 DANA = {"handler_id": "HND-01"}
@@ -40,9 +41,8 @@ def play(client, run_id, right=5, cost=0.01, seconds=10.0):
         work = {"run_id": run_id, "input_tokens": 1, "output_tokens": 1, "steps": []}
         work |= {"cost": cost, "seconds": seconds}
         client.post(f"/api/claims/{claim_id}/work", json=work)
-        made = {"decision": decision, "payout": expected["payout"]}
-        made |= {"reason": "Because.", "policy_section": "Section 3"}
-        client.post(f"/api/claims/{claim_id}/decision", json=made)
+        payout = expected["payout"] if decision == "approve" else 0
+        record(client, claim_id, decision=decision, payout=payout)
     return client.post(f"/api/runs/{run_id}/finish").json()["status"]
 
 

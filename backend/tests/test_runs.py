@@ -1,15 +1,9 @@
 import httpx
 
 from backend import agent_service
+from backend.tests.decisions import record
 
-DECISION = {
-    "decision": "decline",
-    "payout": 0,
-    "reason": "Not covered.",
-    "policy_section": "Section 9",
-}
-
-
+DECISION = {"decision": "decline", "payout": 0, "reason": "Not covered."}
 NEW = {"agents": 3}
 
 
@@ -24,7 +18,7 @@ def test_no_dispatch_yet(client):
 def test_a_dispatch_takes_the_claims_in_progress_and_waiting(client):
     client.post("/api/claims/CLM-1001/start")
     client.post("/api/claims/CLM-1005/start")
-    client.post("/api/claims/CLM-1005/decision", json=DECISION)
+    record(client, "CLM-1005", **DECISION)
     run_id = create(client)
     found = client.get(f"/api/runs/{run_id}/claims").json()
     assert len(found) == 25
@@ -119,7 +113,7 @@ def test_release_retries_once_then_leaves_for_a_handler(client):
 def test_release_after_an_approval_leaves_it_for_a_handler(client):
     client.post("/api/claims/CLM-1001/start")
     approval = {**DECISION, "decision": "approve", "payout": 420}
-    client.post("/api/claims/CLM-1001/decision", json=approval)
+    record(client, "CLM-1001", **approval)
     assert client.post("/api/claims/CLM-1001/release").json() == {
         "status": "needs_handler"
     }
@@ -129,10 +123,10 @@ def test_release_after_an_approval_leaves_it_for_a_handler(client):
 
 def test_a_decided_claim_cannot_be_released_or_decided_differently(client):
     client.post("/api/claims/CLM-1005/start")
-    client.post("/api/claims/CLM-1005/decision", json=DECISION)
+    record(client, "CLM-1005", **DECISION)
     assert client.post("/api/claims/CLM-1005/release").status_code == 409
     other = {**DECISION, "decision": "refer"}
-    again = client.post("/api/claims/CLM-1005/decision", json=other)
+    again = record(client, "CLM-1005", **other)
     assert again.status_code == 409
     assert status(client, "CLM-1005") == "decided"
 

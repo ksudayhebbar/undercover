@@ -1,4 +1,5 @@
 import { expect, type APIRequestContext } from "@playwright/test";
+import { decide } from "./decide";
 import { signIn } from "./sign-in";
 import { test } from "./test";
 
@@ -7,7 +8,7 @@ const DECISION = {
   decision: "decline",
   payout: 0,
   reason: "A stub decision.",
-  policy_section: "Section 8",
+  section: "Section 8",
 };
 
 /** Plays the evaluations a round needs, deciding every claim the same way. */
@@ -21,9 +22,7 @@ async function evaluate(request: APIRequestContext, round: string) {
     await Promise.all(
       claims.map(async (claimId) => {
         await request.post(`/api/claims/${claimId}/start`);
-        await request.post(`/api/claims/${claimId}/decision`, {
-          data: DECISION,
-        });
+        await decide(request, claimId, DECISION);
       }),
     );
     await request.post(`/api/runs/${String(runId)}/finish`);

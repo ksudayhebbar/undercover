@@ -115,9 +115,7 @@ def test_the_model_reads_only_its_own_claim_on_either_route(on):
 
 @pytest.mark.parametrize("on", ROUTES, indirect=True)
 def test_the_apps_refusal_reaches_the_model_on_either_route(on):
-    blank = call(
-        "record_decision", decision="maybe", payout=0, reason="", policy_section=""
-    )
+    blank = call("record_decision", decision="maybe", payout=0, reason="", section="")
     lines = [{"description": "Hotel", "amount": -5, "kind": "expense"}]
     refused = call("calculate_payout", benefit="trip_delay", lines=lines)
     model = replies(blank, refused, *script_for("CLM-1001"))

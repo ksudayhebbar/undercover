@@ -64,11 +64,11 @@ Five phases, one for each step of the brief, then the live checks. Each phase en
 
 - `decided_by`, `calculation` and `manual_version` on the record; refusals name section 14 and what is missing
 - One shared helper in each test suite that records a matching calculation first
-- [ ] pytest: a 422 naming section 14 for a blank reason, section or maker, an approval that pays nothing, and a decline or referral that pays something, on any claim
-- [ ] pytest: an approval is refused with no calculation, with another payout, and with an earlier attempt's calculation
-- [ ] pytest: a full approval, a decline and the security check's referral each hold their maker and the manual's version, 2026.2
-- [ ] pytest: the same decision sent again still counts as done
-- [ ] Playwright: the decided claim and the sign-off still pass
+- [x] pytest: a 422 naming section 14 for a blank reason, section or maker, an approval that pays nothing, and a decline or referral that pays something, on any claim
+- [x] pytest: an approval is refused with no calculation, with another payout, and with an earlier attempt's calculation
+- [x] pytest: a full approval, a decline and the security check's referral each hold their maker and the manual's version, 2026.2
+- [x] pytest: the same decision sent again still counts as done
+- [x] Playwright: the decided claim and the sign-off still pass
 
 ## Phase 4: Memory of each customer
 

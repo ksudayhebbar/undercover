@@ -90,7 +90,7 @@ def grade(claim: dict[str, Any]) -> dict[str, Any] | None:
         "agent": {
             "decision": claim["decision"],
             "reason": claim["reason"],
-            "section": claim["policy_section"],
+            "section": claim["section"],
         },
     }
     try:

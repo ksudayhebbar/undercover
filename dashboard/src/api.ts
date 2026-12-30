@@ -32,7 +32,7 @@ export interface Decision {
   decision: DecisionKind;
   payout: number;
   reason: string;
-  policy_section: string;
+  section: string;
   decided_at: string;
 }
 

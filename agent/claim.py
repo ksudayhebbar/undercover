@@ -165,7 +165,8 @@ def build_graph(
             "decision": "refer",
             "payout": 0,
             "reason": found.reason,
-            "policy_section": "Security check",
+            "section": "Security check",
+            "decided_by": "Security check",
         }
         return {"status": call("POST", f"{path}/decision", referral)["status"]}
 

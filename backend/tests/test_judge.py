@@ -7,6 +7,7 @@ import pytest
 from openrouter import OpenRouter
 
 from backend import db, judge
+from backend.tests.decisions import record
 from backend.tests.stub_judge import answer, stub_judge
 from backend.tests.test_evaluations import APPROVAL, claim_ids, create
 
@@ -14,7 +15,7 @@ CLAIM = {
     "claim_id": "EV1-1001",
     "decision": "approve",
     "reason": "The delay was over six hours.",
-    "policy_section": "Section 3",
+    "section": "Section 3",
     "handler_decision": "approve",
     "handler_reason": "A 19 hour delay.",
     "handler_reference": "Policy wording, section 3",
@@ -23,7 +24,7 @@ CLAIM = {
 
 def decide(client, claim_id):
     client.post(f"/api/claims/{claim_id}/start")
-    client.post(f"/api/claims/{claim_id}/decision", json=APPROVAL)
+    record(client, claim_id, **APPROVAL)
 
 
 def finish(client, run_id):

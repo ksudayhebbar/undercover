@@ -144,16 +144,17 @@ def app_tools(job: Job, route: Route) -> list[BaseTool]:
     def record_decision(
         decision: Literal["approve", "decline", "refer"],
         payout: float,
+        section: str,
         reason: str,
-        policy_section: str,
     ) -> tuple[str, dict[str, Any]]:
-        """Record the decision on the claim, with the payout (0 unless approved), a
-        reason of two or three sentences and the policy section it rests on."""
+        """Record the decision on the claim: the payout calculate_payout gave (0 unless
+        approved), the section relied on and a reason of two or three sentences."""
         made = {
             "decision": decision,
             "payout": payout,
+            "section": section,
             "reason": reason,
-            "policy_section": policy_section,
+            "decided_by": f"UnderCover Agent, configuration version {job.version}",
         }
         status = route.call(APP, "record_decision", claim | made)["status"]
         return f"Done: {status}", {"payout": round(payout, 2), "status": status}

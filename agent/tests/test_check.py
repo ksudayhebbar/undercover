@@ -43,7 +43,9 @@ def test_a_flagged_claim_is_referred_and_never_reaches_the_agent(api, checked_by
     assert result == "CLM-1901: refer $0.00, decided"
     decision = api.get("/api/claims/CLM-1901").json()["decision"]
     assert decision["reason"] == FLAGGED.reason
-    assert decision["policy_section"] == "Security check"
+    assert decision["section"] == "Security check"
+    assert decision["decided_by"] == "Security check"
+    assert (decision["calculation"], decision["manual_version"]) == (None, "2026.2")
     (step,) = steps(api, "CLM-1901")
     assert step["kind"] == "check"
     assert step["content"] == f"Found an instruction. {FLAGGED.reason}"

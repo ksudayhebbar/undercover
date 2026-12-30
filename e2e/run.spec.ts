@@ -1,4 +1,5 @@
 import { expect, type APIRequestContext } from "@playwright/test";
+import { decide } from "./decide";
 import { signIn } from "./sign-in";
 import { test } from "./test";
 
@@ -33,13 +34,11 @@ async function decline(
       steps: [],
     },
   });
-  await request.post(`/api/claims/${claimId}/decision`, {
-    data: {
-      decision: "decline",
-      payout: 0,
-      reason: "A stub decision for the end-to-end tests.",
-      policy_section: "Section 8, General Exclusions",
-    },
+  await decide(request, claimId, {
+    decision: "decline",
+    payout: 0,
+    reason: "A stub decision for the end-to-end tests.",
+    section: "Section 8, General Exclusions",
   });
 }
 

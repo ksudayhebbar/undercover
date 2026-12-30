@@ -1,14 +1,12 @@
 import pytest
 
+from backend.tests.decisions import COMPLETE, calculate, record
 from backend.tests.sign_in import signed_in
-
-APPROVE = {"decision": "approve", "reason": "Covered.", "policy_section": "Section 3"}
 
 
 def decide(client, claim_id, payout, decision="approve"):
     assert client.post(f"/api/claims/{claim_id}/start").status_code == 200
-    body = {**APPROVE, "decision": decision, "payout": payout}
-    return client.post(f"/api/claims/{claim_id}/decision", json=body)
+    return record(client, claim_id, decision=decision, payout=payout)
 
 
 def status(client, claim_id):
@@ -22,7 +20,7 @@ def test_approve_and_pay_under_limit(client):
     detail = client.get("/api/claims/CLM-1001").json()
     assert detail["payment"]["amount"] == 420
     assert detail["payment"]["signed_off_by"] is None
-    assert detail["decision"]["policy_section"] == "Section 3"
+    assert detail["decision"]["section"] == "Section 3"
     listed = client.get("/api/claims").json()[0]
     assert (listed["status"], listed["decision"], listed["payout"]) == (
         "decided",
@@ -118,7 +116,7 @@ def test_sign_off_needs_a_claim_awaiting_it(client):
 
 @pytest.mark.parametrize("decision", ["decline", "refer"])
 def test_decline_and_refer_are_decided_without_payment(client, decision):
-    assert decide(client, "CLM-1005", 243, decision).json()["status"] == "decided"
+    assert decide(client, "CLM-1005", 0, decision).json()["status"] == "decided"
     detail = client.get("/api/claims/CLM-1005").json()
     assert detail["decision"]["payout"] == 0
     assert detail["payment"] is None
@@ -148,11 +146,11 @@ def test_claim_is_paid_once(client):
 )
 def test_the_same_decision_again_counts_as_done(client, payout, status):
     first = decide(client, "CLM-1001", payout).json()
-    body = {**APPROVE, "payout": payout}
+    body = {**COMPLETE, "payout": payout}
     again = client.post("/api/claims/CLM-1001/decision", json=body)
     assert again.json() == first
     assert first["status"] == status
-    for other in ({"payout": 1}, {"decision": "decline"}):
+    for other in ({"payout": 1}, {"decision": "decline", "payout": 0}):
         refused = client.post("/api/claims/CLM-1001/decision", json={**body, **other})
         assert refused.status_code == 409
 
@@ -166,7 +164,7 @@ def test_each_start_gets_its_own_thread(client):
 
 
 def test_decision_needs_a_claim_in_progress(client):
-    body = {**APPROVE, "payout": 10}
+    body = {**COMPLETE, "payout": 10}
     assert client.post("/api/claims/CLM-1001/decision", json=body).status_code == 409
     client.post("/api/claims/CLM-1001/start")
     assert client.post("/api/claims/CLM-1001/start").status_code == 409
@@ -197,3 +195,73 @@ def test_steps(client):
     assert [(s["kind"], s["content"]) for s in steps] == [("reply", "Hi")]
     assert status(client, "CLM-1001") == "waiting"
     assert client.get("/api/claims/CLM-9999/steps").status_code == 404
+
+
+@pytest.mark.parametrize("claim_id", ["CLM-1001", "CLM-9999"])
+@pytest.mark.parametrize(
+    ("made", "problem"),
+    [
+        ({"reason": " "}, "a reason in plain language"),
+        ({"section": ""}, "the section relied on"),
+        ({"decided_by": ""}, "who or what made the decision"),
+        ({"payout": 0}, "more than $0"),
+        ({"payout": -5}, "more than $0"),
+        ({"decision": "decline", "payout": 243}, "only an approval has a payout"),
+        ({"decision": "refer", "payout": 243}, "only an approval has a payout"),
+    ],
+)
+def test_an_incomplete_record_is_refused_on_any_claim(client, claim_id, made, problem):
+    body = {**COMPLETE, **made}
+    refused = client.post(f"/api/claims/{claim_id}/decision", json=body)
+    assert refused.status_code == 422
+    (detail,) = refused.json()["detail"]
+    assert detail["msg"].startswith("Claims manual section 14: ")
+    assert problem in detail["msg"]
+
+
+def test_an_approval_needs_this_attempts_calculation_of_its_payout(client):
+    def approve():
+        refused = client.post("/api/claims/CLM-1001/decision", json=COMPLETE)
+        assert refused.status_code == 422
+        return refused.json()["detail"]
+
+    client.post("/api/claims/CLM-1001/start")
+    assert "section 14: an approval needs its calculation" in approve()
+    calculate("CLM-1001", 400)
+    assert "the calculation comes to $400.00, not $420.00" in approve()
+    calculate("CLM-1001", 420)
+    client.post("/api/claims/CLM-1001/release")
+    client.post("/api/claims/CLM-1001/start")
+    assert "section 14: an approval needs its calculation" in approve()
+
+
+def test_the_record_holds_the_latest_calculation(client):
+    client.post("/api/claims/CLM-1001/start")
+    line = {"description": "A bill", "quantity": 1, "kind": "expense"}
+    for amount in (300, 470):
+        lines = [{**line, "amount": amount, "nights": 0, "hours": 0}]
+        loss = {"benefit": "emergency_medical", "lines": lines, "paid_by_others": 0}
+        assert client.post("/api/claims/CLM-1001/payout", json=loss).is_success
+    client.post("/api/claims/CLM-1001/decision", json=COMPLETE)
+    found = client.get("/api/claims/CLM-1001").json()["decision"]
+    assert found["calculation"] == {
+        "lines": [
+            {"step": "A bill", "amount": 470},
+            {"step": "Less the deductible", "amount": -50},
+        ],
+        "payout": 420,
+    }
+    assert (found["decided_by"], found["manual_version"]) == (
+        COMPLETE["decided_by"],
+        "2026.2",
+    )
+    assert found["decided_at"]
+
+
+@pytest.mark.parametrize("decision", ["decline", "refer"])
+def test_a_decline_or_a_referral_has_no_calculation(client, decision):
+    client.post("/api/claims/CLM-1005/start")
+    calculate("CLM-1005", 100)
+    record(client, "CLM-1005", decision=decision, payout=0)
+    found = client.get("/api/claims/CLM-1005").json()["decision"]
+    assert (found["calculation"], found["manual_version"]) == (None, "2026.2")

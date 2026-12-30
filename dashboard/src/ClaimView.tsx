@@ -74,7 +74,7 @@ function DecisionPanel({
             <span className="mono">{money(decision.payout)}</span>
           </p>
           <p>{decision.reason}</p>
-          <p className="muted">{decision.policy_section}</p>
+          <p className="muted">{decision.section}</p>
           <PaymentLine decision={decision} detail={detail} />
         </>
       ) : (

@@ -1,8 +1,9 @@
 import { expect, type APIRequestContext } from "@playwright/test";
+import { decide } from "./decide";
 import { signIn } from "./sign-in";
 import { test } from "./test";
 
-async function decide(
+async function work(
   request: APIRequestContext,
   claimId: string,
   payout: number,
@@ -23,13 +24,11 @@ async function decide(
       ],
     },
   });
-  await request.post(`/api/claims/${claimId}/decision`, {
-    data: {
-      decision: "approve",
-      payout,
-      reason: "A stub decision for the end-to-end tests.",
-      policy_section: "Section 3, Trip Delay",
-    },
+  await decide(request, claimId, {
+    decision: "approve",
+    payout,
+    reason: "A stub decision for the end-to-end tests.",
+    section: "Section 3, Trip Delay",
   });
 }
 
@@ -37,7 +36,7 @@ test("a decided claim shows its decision, steps and payment", async ({
   page,
   request,
 }) => {
-  await decide(request, "CLM-1001", 420);
+  await work(request, "CLM-1001", 420);
   await request.post("/api/claims/CLM-1001/payment", { data: { amount: 420 } });
 
   await signIn(page);
@@ -57,7 +56,7 @@ test("a sign-off on the dashboard pays the claim", async ({
   page,
   request,
 }) => {
-  await decide(request, "CLM-1003", 3750);
+  await work(request, "CLM-1003", 3750);
   const blocked = await request.post("/api/claims/CLM-1003/payment", {
     data: { amount: 3750 },
   });

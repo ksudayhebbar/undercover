@@ -4,13 +4,14 @@ import httpx
 import pytest
 
 from backend import agent_service, db
+from backend.tests.decisions import record
 
 NEW = {"agents": 5}
 APPROVAL = {
     "decision": "approve",
     "payout": 3750,
     "reason": "Covered.",
-    "policy_section": "Section 1",
+    "section": "Section 1",
 }
 
 
@@ -52,7 +53,7 @@ def test_a_dispatch_never_picks_up_a_copy(client):
 def test_a_sign_off_is_refused_on_a_copy(client):
     copy = f"EV{create(client)}-1003"
     client.post(f"/api/claims/{copy}/start")
-    client.post(f"/api/claims/{copy}/decision", json=APPROVAL)
+    record(client, copy, **APPROVAL)
     refused = client.post(f"/api/claims/{copy}/sign-off")
     assert refused.status_code == 409
     assert "part of an evaluation" in refused.json()["detail"]
@@ -83,7 +84,7 @@ def test_the_scoreboard(client):
     work |= {"cost": 0.5, "seconds": 50}
     client.post(f"/api/claims/{copy}/work", json=work)
     decision = {**APPROVAL, "payout": 400}
-    client.post(f"/api/claims/{copy}/decision", json=decision)
+    record(client, copy, **decision)
     client.post(f"/api/runs/{second}/finish")
 
     newest, oldest = client.get("/api/evaluations").json()

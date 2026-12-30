@@ -5,13 +5,20 @@ from asyncio import Semaphore
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from mangum import Mangum
-from pydantic import BaseModel, Field
+from pydantic import (
+    BaseModel,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
 from sqlalchemy import (
     Connection,
     RowMapping,
@@ -37,8 +44,17 @@ from backend.auth import AGENT, EITHER, HANDLER, SeniorHandler
 from backend.db import Db
 
 DASHBOARD = db.ROOT / "dashboard" / "dist"
+MANUAL_VERSION = select(db.documents.c.version).where(
+    db.documents.c.name == "claims_manual"
+)
 
 MAX_ATTEMPTS = 2
+SECTION_14 = "Claims manual section 14"
+MISSING = {
+    "section": "the section relied on",
+    "reason": "a reason in plain language",
+    "decided_by": "who or what made the decision",
+}
 
 
 @asynccontextmanager
@@ -78,11 +94,33 @@ app.include_router(improvement.router)
 app.include_router(settings.router)
 
 
+def incomplete(problem: str) -> PydanticCustomError:
+    """Return the refusal of a record that falls short of the claims manual."""
+    context = {"problem": f"{SECTION_14}: {problem}"}
+    return PydanticCustomError("incomplete_record", "{problem}", context)
+
+
 class Decision(BaseModel):
     decision: Literal["approve", "decline", "refer"]
-    payout: float = Field(ge=0)
+    payout: float
+    section: str
     reason: str
-    policy_section: str
+    decided_by: str
+
+    @field_validator("section", "reason", "decided_by")
+    @classmethod
+    def is_filled_in(cls, value: str, info: ValidationInfo) -> str:
+        if not value.strip():
+            raise incomplete(f"the record needs {MISSING[info.field_name or '']}")
+        return value
+
+    @model_validator(mode="after")
+    def pays_only_an_approval(self) -> Self:
+        if self.decision == "approve" and round(self.payout, 2) <= 0:
+            raise incomplete("an approval needs a payout of more than $0")
+        if self.decision != "approve" and self.payout != 0:
+            raise incomplete("only an approval has a payout, so this one must be 0")
+        return self
 
 
 class Payment(BaseModel):
@@ -271,7 +309,10 @@ def get_claim_history(customer_id: str, conn: Db) -> list[dict[str, Any]]:
 def calculate_payout(claim_id: str, loss: payout.Loss, conn: Db) -> payout.Payout:
     """Work out the payout on a claim with the payout rules, step by step."""
     cover = payout.cover_of(conn, find_claim(conn, claim_id)["policy_id"])
-    return payout.work_out_payout(cover, loss, limit_on(conn, None))
+    found = payout.work_out_payout(cover, loss, limit_on(conn, None))
+    kept = {"lines": found["calculation"], "payout": found["payout"]}
+    update_claim(conn, claim_id, calculation=kept)
+    return found
 
 
 @app.post(
@@ -282,8 +323,9 @@ def start_claim(claim_id: str, conn: Db) -> dict[str, str]:
     claim_in(conn, claim_id, "waiting")
     improvement.check_run_goes_on(conn, claim_id)
     thread_id = f"{claim_id}-{uuid4().hex[:8]}"
-    update_claim(conn, claim_id, status="in_progress", thread_id=thread_id)
-    return {"status": "in_progress", "thread_id": thread_id}
+    started = {"status": "in_progress", "thread_id": thread_id}
+    update_claim(conn, claim_id, calculation=None, **started)
+    return started
 
 
 @app.post(
@@ -304,6 +346,20 @@ def release_claim(claim_id: str, conn: Db) -> dict[str, str]:
     return {"status": status}
 
 
+def calculation_for(conn: Connection, claim_id: str, payout: float) -> dict[str, Any]:
+    """Return the calculation behind an approval, or raise a 422 when this attempt has
+    none or it comes to another payout."""
+    query = select(db.claims.c.calculation).where(db.claims.c.claim_id == claim_id)
+    found = conn.scalar(query)
+    if not found:
+        problem = "an approval needs its calculation, from calculate_payout"
+        raise HTTPException(422, f"{SECTION_14}: {problem}")
+    if found["payout"] != payout:
+        problem = f"the calculation comes to ${found['payout']:,.2f}"
+        raise HTTPException(422, f"{SECTION_14}: {problem}, not ${payout:,.2f}")
+    return found
+
+
 @app.post(
     "/api/claims/{claim_id}/decision",
     operation_id="record_decision",
@@ -312,7 +368,7 @@ def release_claim(claim_id: str, conn: Db) -> dict[str, str]:
 def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, Any]:
     """Record the decision on a claim in progress; the same decision again is done."""
     claim = find_claim(conn, claim_id, lock=True)
-    payout = round(decision.payout, 2) if decision.decision == "approve" else 0
+    payout = round(decision.payout, 2)
     recorded = row(conn, db.decisions, claim_id)
     if recorded:
         if (recorded["decision"], recorded["payout"]) != (decision.decision, payout):
@@ -320,7 +376,15 @@ def record_decision(claim_id: str, decision: Decision, conn: Db) -> dict[str, An
         return claim
     require_status(claim, "in_progress")
     limit = limit_on(conn, None)
-    values = {**decision.model_dump(), "payout": payout, "approval_limit": limit}
+    values = {
+        **decision.model_dump(),
+        "payout": payout,
+        "calculation": None,
+        "manual_version": conn.scalar(MANUAL_VERSION),
+        "approval_limit": limit,
+    }
+    if decision.decision == "approve":
+        values["calculation"] = calculation_for(conn, claim_id, payout)
     conn.execute(insert(db.decisions).values(claim_id=claim_id, **values))
     if decision.decision != "approve":
         return update_claim(conn, claim_id, status="decided")

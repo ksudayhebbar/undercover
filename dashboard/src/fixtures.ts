@@ -70,7 +70,7 @@ export const detail: ClaimDetail = {
     decision: "approve",
     payout: 420,
     reason: "Covered by trip delay.",
-    policy_section: "Section 3, Trip Delay",
+    section: "Section 3, Trip Delay",
     decided_at: "2026-12-18T04:35:10Z",
   },
   payment: {

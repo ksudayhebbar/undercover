@@ -140,8 +140,7 @@ def mistakes(conn: Connection, version: int) -> dict[str, Any]:
             "claim_id": claim["copy_of"],
             "summary": summaries[claim["claim_id"]],
             "agent": {
-                key: claim[key]
-                for key in ("decision", "payout", "reason", "policy_section")
+                key: claim[key] for key in ("decision", "payout", "reason", "section")
             },
             "handler": {
                 key: getattr(expected, key)

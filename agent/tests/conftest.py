@@ -14,11 +14,13 @@ from agent import check, claim, dispatcher, main, progress
 from agent.harness import work_claim
 from agent.tests.gateway import serve
 from agent.tools import Job
+from backend import db
 from backend.main import app
 from backend.tests.sign_in import AGENT, signed_in, trust
 from backend.tests.stub_judge import stub_judge
 from context.server import build_server
 
+DEDUCTIBLES = {"economy": 100, "premium": 50, "first": 0}
 JOB = Job("CLM-1001", "CLM-1001-test", "POL-2001", "CUS-3001", version=1)
 
 
@@ -156,17 +158,30 @@ def decide(claim_id, decision="approve", payout=420.0):
     return replies(*script_for(claim_id, decision, payout))
 
 
+def loss_of(claim_id, payout):
+    """Return a loss that comes to a payout on any claim: a medical bill of it and the
+    plan's deductible."""
+    files = ["claims.json", "security/claims.json", db.HELD_OUT]
+    claims = {c["claim_id"][4:]: c for file in files for c in db.load(file)}
+    policies = db.load("policies.json") + db.load("security/policies.json")
+    policy_id = claims[claim_id.split("-")[1]]["policy_id"]
+    plan = next(p["plan"] for p in policies if p["policy_id"] == policy_id)
+    bill = {"description": "A bill", "kind": "expense"}
+    bill["amount"] = payout + DEDUCTIBLES[plan]
+    return {"benefit": "emergency_medical", "lines": [bill]}
+
+
 def script_for(claim_id, decision="approve", payout=420.0) -> list[Any]:
     return [
         call("get_claim"),
-        call("lookup_term", term="Carrier"),
+        call("calculate_payout", **loss_of(claim_id, payout)),
         call("read_section", document="policy_wording", number=3),
         call(
             "record_decision",
             decision=decision,
             payout=payout,
             reason="The reason.",
-            policy_section="Section 3, Trip Delay",
+            section="Section 3, Trip Delay",
         ),
     ]
 

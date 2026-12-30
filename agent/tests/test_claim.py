@@ -25,6 +25,7 @@ from agent.tests.conftest import (
 )
 from agent.tracing import tracing
 from backend import db
+from backend.tests.decisions import record
 
 
 def detail(api, claim_id):
@@ -46,7 +47,11 @@ def test_approve_and_pay(api):
     assert result == "CLM-1001: approve $420.00, decided"
     found = detail(api, "CLM-1001")
     assert found["payment"]["amount"] == 420
-    assert found["decision"]["policy_section"] == "Section 3, Trip Delay"
+    decision = found["decision"]
+    assert decision["section"] == "Section 3, Trip Delay"
+    assert decision["decided_by"] == "UnderCover Agent, configuration version 1"
+    assert decision["calculation"]["payout"] == 420
+    assert decision["manual_version"] == "2026.2"
 
 
 def test_over_the_limit_waits_unpaid(api, saver):
@@ -79,15 +84,7 @@ def test_a_limit_lowered_before_the_payment_leaves_the_claim_for_a_handler(api):
     script = list(decide("CLM-1001").messages)
     with pytest.raises(KeyboardInterrupt):
         work_alone("CLM-1001", factory(StoppingModel(messages=iter(script[:3]))))
-    api.post(
-        "/api/claims/CLM-1001/decision",
-        json={
-            "decision": "approve",
-            "payout": 420,
-            "reason": "The reason.",
-            "policy_section": "Section 3",
-        },
-    )
+    record(api, "CLM-1001")
     api.put("/api/settings/approval_limit", json={"value": 400})
     result = work_alone("CLM-1001", factory(replies(script[3])))
     assert result == "CLM-1001: approve $420.00, needs handler"
@@ -117,7 +114,7 @@ def test_steps_and_reads_are_recorded(api):
         "tool_result",
     ]
     assert steps[0]["content"] == "get_claim {}"
-    assert "glossary.yaml" in steps[3]["content"]
+    assert '"payout": 420.0' in steps[3]["content"]
     assert '"title": "Trip Delay"' in steps[5]["content"]
     assert steps[-1]["content"] == "pay_claim: paid $420.00"
 
@@ -166,12 +163,21 @@ def test_a_refused_decision_goes_back_to_the_model(api, monkeypatch):
         decision="approve",
         payout=-5,
         reason="",
-        policy_section="",
+        section="",
     )
     model = replies(refused, *decide("CLM-1001").messages)
     assert work_alone("CLM-1001", factory(model)).endswith("$420.00, decided")
     steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
     assert steps[2].startswith("record_decision: Refused (422)")
+    assert steps[2].count("Claims manual section 14: the record needs") == 2
+
+
+def test_an_approval_with_no_calculation_is_put_right(api):
+    too_soon = script_for("CLM-1001")[-1]
+    model = replies(too_soon, *script_for("CLM-1001"))
+    assert work_alone("CLM-1001", factory(model)).endswith("$420.00, decided")
+    steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
+    assert "section 14: an approval needs its calculation" in steps[2]
 
 
 def test_a_dropped_connection_is_tried_again(api, monkeypatch):
@@ -240,7 +246,8 @@ def test_the_payout_tool_applies_the_rules(api):
 
 def test_a_claim_is_worked_with_the_payout_tool(api):
     lines = [{"description": "Hotel", "amount": 420, "kind": "expense"}]
-    script = list(decide("CLM-1001").messages)
+    script = script_for("CLM-1001")
+    del script[1]
     payout = call("calculate_payout", benefit="trip_delay", lines=lines)
     work_alone("CLM-1001", factory(replies(payout, *script)))
     steps = [s["content"] for s in api.get("/api/claims/CLM-1001/steps").json()]
