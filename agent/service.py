@@ -11,7 +11,7 @@ import httpx
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from agent import improver, improver_api, progress, tracing
+from agent import harness, improver, improver_api, progress, tracing
 from agent.dispatcher import work_run
 from agent.main import (
     BackendError,
@@ -122,6 +122,26 @@ def start_dispatch(request: DispatchRequest) -> dict[str, str]:
 def start_evaluation(request: EvaluationRequest) -> dict[str, str]:
     """Start an evaluation in the background, with up to N claim agents at once."""
     return start("An evaluation", "/api/evaluations", request)
+
+
+@app.post("/claims/{claim_id}/resume", operation_id="resume_claim", status_code=202)
+def resume_claim(claim_id: str) -> dict[str, str]:
+    """Carry on a paused claim with its handler's answer, beside any run."""
+    try:
+        harness.check_paused(claim_id)
+    except (harness.NotPaused, BackendError) as error:
+        raise HTTPException(409, str(error)) from error
+
+    def work() -> None:
+        try:
+            print(harness.work_claim(claim_id, None, claim_model), flush=True)
+        except Exception as error:  # the claim keeps its place for the next dispatch
+            print(f"{claim_id}: left as it is ({error!r})", flush=True)
+        finally:
+            tracing.flush()
+
+    in_background(work)
+    return {"status": "accepted"}
 
 
 def work_round(round_id: int, answer: dict[str, str] | None) -> None:

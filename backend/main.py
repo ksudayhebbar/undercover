@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import Any, Literal, Self
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from mangum import Mangum
 from pydantic import (
@@ -32,6 +32,7 @@ from starlette.convertors import Convertor, register_url_convertor
 
 from backend import (
     agent_api,
+    agent_service,
     configuration,
     db,
     evaluations,
@@ -202,6 +203,22 @@ def require_status(claim: dict[str, Any], status: str) -> None:
     if claim["status"] != status:
         problem = f"Claim {claim['claim_id']} is {claim['status']}, not {status}"
         raise HTTPException(409, problem)
+
+
+def move_claim(
+    conn: Connection, claim_id: str, before: str, after: str, **values: Any
+) -> dict[str, Any]:
+    """Move a claim from one status to another and return it, or raise a 409 when it
+    isn't there any more. One conditional write, so of two at once only one goes on."""
+    query = update(db.claims).where(
+        db.claims.c.claim_id == claim_id, db.claims.c.status == before
+    )
+    moved = query.values(status=after, **values).returning(db.claims)
+    found = conn.execute(moved).mappings().first()
+    if not found:
+        require_status(find_claim(conn, claim_id), before)
+        raise HTTPException(409, f"Claim {claim_id} has just changed. Try again")
+    return claim_from(found)
 
 
 def update_claim(conn: Connection, claim_id: str, **values: Any) -> dict[str, Any]:
@@ -459,9 +476,11 @@ def hold_for_sign_off(claim_id: str, conn: Db) -> dict[str, Any]:
 
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
-def sign_off(claim_id: str, handler: SeniorHandler, conn: Db) -> dict[str, Any]:
+def sign_off(
+    claim_id: str, handler: SeniorHandler, conn: Db, background: BackgroundTasks
+) -> dict[str, Any]:
     """Sign off a payout that waits for it as the signed-in handler, and pay it."""
-    claim_in(conn, claim_id, "awaiting_sign_off")
+    claim = move_claim(conn, claim_id, "awaiting_sign_off", "decided")
     copy = select(db.claims.c.run_id).where(db.claims.c.claim_id == claim_id)
     if conn.scalar(copy) is not None:
         raise HTTPException(409, f"{claim_id} is part of an evaluation")
@@ -473,7 +492,9 @@ def sign_off(claim_id: str, handler: SeniorHandler, conn: Db) -> dict[str, Any]:
     conn.execute(insert(db.sign_offs).values(**signed))
     payout = claim_so_far(conn, claim_id)["decision"]["payout"]
     conn.execute(insert(db.payments).values(**signed, amount=payout))
-    return update_claim(conn, claim_id, status="decided")
+    # After the commit and the answer, so both stand whatever the agent does
+    background.add_task(agent_service.notify, f"/claims/{claim_id}/resume")
+    return claim
 
 
 @app.get("/api/claims/{claim_id}/thread", operation_id="get_thread", dependencies=AGENT)
@@ -487,8 +508,10 @@ def get_thread(claim_id: str, conn: Db) -> dict[str, Any]:
             db.claims.c.run_id,
             db.runs.c.round_id,
             db.claims.c.data,
+            db.sign_offs.c.claim_id.is_not(None).label("signed_off"),
         )
         .outerjoin(db.runs, db.runs.c.run_id == db.claims.c.run_id)
+        .outerjoin(db.sign_offs, db.sign_offs.c.claim_id == db.claims.c.claim_id)
         .where(db.claims.c.claim_id == claim_id)
     )
     found = conn.execute(query).mappings().first()

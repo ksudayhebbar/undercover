@@ -25,10 +25,27 @@ def outcome(claim_id: str) -> str:
     return f"{claim_id}: {decision['decision']} ${decision['payout']:,.2f}, {where}"
 
 
+class NotPaused(Exception):
+    """A claim that was to be resumed isn't waiting for an answer."""
+
+
+def check_paused(claim_id: str) -> None:
+    """Raise unless a claim is paused and a handler has answered."""
+    thread = call("GET", f"/api/claims/{claim_id}/thread")
+    if not is_answered(thread, progress.saver()):
+        raise NotPaused(f"{claim_id} isn't paused with an answer from a handler")
+
+
+def is_answered(thread: dict[str, Any], saver: BaseCheckpointSaver[str]) -> bool:
+    """Say whether a claim is paused on a sign-off it has since been given."""
+    return thread["signed_off"] and claim.is_paused(thread["thread_id"], saver)
+
+
 def work_claim(claim_id: str, run_id: int | None, make_model: ModelFactory) -> str:
-    """Work a claim in a run, or in none: carry on one in progress, or start a waiting
-    one. A claim that fails is tried once more, then left for a handler. A rate limit
-    or a timeout is raised with the claim still in progress."""
+    """Work a claim in a run, or in none: carry on one in progress, start a waiting one,
+    or finish one a handler has signed off. A claim that fails is tried once more, then
+    left for a handler. A rate limit or a timeout is raised with the claim still in
+    progress."""
     with progress.saved(claim_id) as checkpointer:
         if not checkpointer:
             return f"{claim_id}: already being worked"
@@ -42,6 +59,11 @@ def work_claim(claim_id: str, run_id: int | None, make_model: ModelFactory) -> s
                 continue
             if thread["status"] == "waiting":
                 thread |= call("POST", f"/api/claims/{claim_id}/start")
+            if is_answered(thread, checkpointer):
+                problem = attempt(thread, run_id, make_model, checkpointer)
+                if is_answered(thread, checkpointer):
+                    print(f"{claim_id}: not resumed ({problem})", flush=True)
+                return outcome(claim_id)
             if thread["status"] != "in_progress":
                 if thread["run_id"] and thread["thread_id"]:
                     # Nobody signs off an evaluation's copy, so its work is over

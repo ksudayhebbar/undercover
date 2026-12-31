@@ -1,8 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import main, service
-from agent.tests.conftest import swarm
+from agent import claim, main, service
+from agent.tests.conftest import decide, factory, swarm, work_alone
 from backend.tests.sign_in import API_KEY
 
 
@@ -72,3 +72,31 @@ def test_a_wrong_key_gets_the_agent_nowhere(api, monkeypatch):
     assert sent.request.headers["X-API-Key"] == "another-key"
     monkeypatch.setenv("UNDERCOVER_API_KEY", API_KEY)
     assert main.request("GET", "/api/claims/CLM-1001").is_success
+
+
+def test_a_signed_off_claim_is_resumed_beside_a_run(api, agent, monkeypatch, saver):
+    work_alone("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
+    early = agent.post("/claims/CLM-1003/resume")
+    assert early.status_code == 409
+    assert "CLM-1003 isn't paused" in early.json()["detail"]
+    api.post("/api/claims/CLM-1003/sign-off")
+    service.RUN.take("A dispatch is running")
+    assert agent.post("/claims/CLM-1003/resume").status_code == 202
+    service.RUN.release()
+    (thread_id,) = saver.storage
+    assert not claim.is_paused(thread_id, saver)
+    assert agent.post("/claims/CLM-1003/resume").status_code == 409
+    assert agent.post("/claims/CLM-9999/resume").status_code == 409
+
+
+def test_a_claim_that_cannot_be_resumed_keeps_its_place(api, agent, monkeypatch, saver):
+    work_alone("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
+    api.post("/api/claims/CLM-1003/sign-off")
+
+    def broken(_):
+        raise RuntimeError("no model")
+
+    monkeypatch.setattr(service, "claim_model", broken)
+    assert agent.post("/claims/CLM-1003/resume").status_code == 202
+    (thread_id,) = saver.storage
+    assert claim.is_paused(thread_id, saver)

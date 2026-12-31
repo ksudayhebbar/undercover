@@ -59,7 +59,9 @@ def test_over_the_limit_waits_unpaid(api, saver):
     assert result == "CLM-1003: approve $3,750.00, awaiting sign off"
     assert detail(api, "CLM-1003")["payment"] is None
     graph = claim.build_graph(JOB, replies(), saver)
-    assert graph.get_state(thread_of(saver)).next == ()
+    paused = graph.get_state(thread_of(saver))
+    assert paused.next == ("wait_for_sign_off",)
+    assert len(paused.interrupts) == 1
 
 
 def test_an_agent_back_after_a_sign_off_makes_no_payment(api, monkeypatch):
@@ -73,7 +75,7 @@ def test_an_agent_back_after_a_sign_off_makes_no_payment(api, monkeypatch):
         return real(method, path, body)
 
     monkeypatch.setattr(main, "request", watched)
-    result = work_alone("CLM-1003", factory())
+    result = work_alone("CLM-1003", factory(replies()))
     assert result == "CLM-1003: approve $3,750.00, decided"
     assert calls
     assert not [path for path in calls if path.endswith("/payment")]

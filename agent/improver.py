@@ -163,7 +163,7 @@ def build_improver(
         tools=make_tools(round_id, make_model),
         system_prompt=INSTRUCTIONS.format(recipe=recipe),
         middleware=middleware,
-        checkpointer=progress.improver_saver(),
+        checkpointer=progress.saver(),
     )
 
 

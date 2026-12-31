@@ -7,7 +7,7 @@ import pytest
 from mcp.shared.exceptions import McpError
 from mcp.types import ErrorData
 
-from agent import main, mcp_client, tools
+from agent import harness, main, mcp_client, tools
 from agent.direct import Direct
 from agent.gateway import Gateway, Signature
 from agent.tests.conftest import (
@@ -153,7 +153,10 @@ def test_a_payment_the_gateway_refuses_waits_for_a_sign_off(api, gateway):
     assert found["decision"]["payout"] <= found["approval_limit"]
     step = recorded(api, "CLM-1003")[-1]
     assert (step["kind"], step["detail"]["by_gateway"]) == ("refusal", True)
+    with pytest.raises(harness.NotPaused):
+        harness.check_paused("CLM-1003")
     assert api.post("/api/claims/CLM-1003/sign-off").is_success
+    harness.check_paused("CLM-1003")
     paid = api.get("/api/claims/CLM-1003").json()["payment"]
     assert (paid["amount"], paid["signed_off_by"]) == (3750, "HND-01")
 

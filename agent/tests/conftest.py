@@ -29,7 +29,7 @@ def saver(monkeypatch) -> InMemorySaver:
     """Save the agent's progress in memory, for as long as the test runs."""
     memory = InMemorySaver()
     monkeypatch.setattr(progress, "saved", lambda _: nullcontext(memory))
-    monkeypatch.setattr(progress, "improver_saver", lambda: memory)
+    monkeypatch.setattr(progress, "saver", lambda: memory)
     monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
     return memory
 
@@ -45,6 +45,8 @@ def api(tmp_path, monkeypatch, saver) -> Iterator[TestClient]:
     monkeypatch.setattr(check, "checker", PassingChecker)
     serve(monkeypatch, build_server())
     trust(monkeypatch)
+    # Nothing listens here, so no test reaches a real agent
+    monkeypatch.setenv("UNDERCOVER_AGENT", "http://127.0.0.1:9")
     stub_judge(monkeypatch)
     monkeypatch.delenv("UNDERCOVER_MEMORY_ID", raising=False)
     for name in ("MODEL_NAME", "UNDERCOVER_GATEWAY_URL", "UNDERCOVER_CONTEXT"):

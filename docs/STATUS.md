@@ -4,9 +4,13 @@ The pilot is built, to `docs/PLAN.md`, the agent's harness, to `docs/PLAN_HARNES
 
 The Gateway, the context layer, the complete decision record, the memory and the claim page's steps are built to `docs/PLAN_CONTEXT.md`. The Gateway and AgentCore Memory are tested with stand-ins only, until `labs/week3day3.ipynb` creates them on AWS. The live checks with the real model, which need a reseed, are still to do.
 
+Sending claims back and the agent on AgentCore Runtime are being built to `docs/PLAN_RUNTIME.md`. A claim that waits for a sign-off pauses on its thread, and the agent resumes it once it's signed off.
+
 The security changes are built to `docs/PLAN_SECURE.md`. Their checks with the real model, which need a reseed, are still to do.
 
 OpenRouter limits a new account to 20 requests a minute for GPT-6 Luna. With 25 claim agents at once most calls are refused, the claims stay undecided, and an evaluation scores them as wrong. Use 3 or fewer until the account's limit goes up, and set the agents at once on the Settings page before a round.
+
+Known gap: when the agent can't be reached after a sign-off, the payment stands, but the claim isn't saved to memory until `uv run -m agent` is run on it.
 
 - `backend/`: FastAPI on SQLAlchemy Core: Supabase when `DATABASE_URL` is in its environment, in the schema `undercover`, and SQLite otherwise. An empty database is seeded from `data/` and `context/` on startup, with the security team's claim, CLM-1901, in the queue. Its handler's decision isn't seeded, so it is in neither evaluation set.
   - `backend/main.py`: `health`, `list_claims`, `get_claim`, `get_thread`, `get_policy`, `get_claim_history`, `calculate_payout`, `start_claim`, `release_claim`, `record_decision`, `pay_claim`, `hold_for_sign_off`, `sign_off`, `list_handlers`, `record_work` and `list_steps`. `calculate_payout` keeps its latest calculation for the claim's attempt, and `record_decision` refuses an approval without a matching one, or any record that falls short of claims manual section 14. `hold_for_sign_off` leaves an approved claim whose payment the Gateway refused for a handler. `release_claim` puts a failed claim back to waiting, or to `needs_handler` on its second failure or when it already has a decision. A claim can be decided and paid only once, and the same decision or payment again counts as done. `pay_claim` refuses any amount over the approval limit, as it is set now, with a 403, before it looks at the claim. `sign_off` pays the claim itself. `record_work` records steps with their tokens, cost, time and run.

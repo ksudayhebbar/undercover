@@ -106,6 +106,16 @@ def test_an_approval_is_saved_and_paid(api, store):
         assert message.text in saved["detail"]["result"]
 
 
+def test_a_claim_is_saved_once_it_is_signed_off(api, store):
+    work_alone("CLM-1003", factory(decide("CLM-1003", payout=3750.0)))
+    assert store.events == []
+    api.post("/api/claims/CLM-1003/sign-off")
+    work_alone("CLM-1003", factory(replies()))
+    assert len(store.events) == 2
+    work_alone("CLM-1003", factory())
+    assert len(store.events) == 2
+
+
 def test_nothing_is_saved_for_a_claim_the_check_referred(api, store, monkeypatch):
     stub = StubChecker(screening("It instructs us.", instructions_found=True))
     monkeypatch.setattr("agent.check.checker", lambda: stub)

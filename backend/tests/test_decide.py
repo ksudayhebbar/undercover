@@ -1,5 +1,7 @@
+import httpx
 import pytest
 
+from backend import agent_service
 from backend.tests.decisions import COMPLETE, calculate, record
 from backend.tests.sign_in import signed_in
 
@@ -279,3 +281,20 @@ def test_a_lookup_keeps_its_source(client):
     step["kind"] = "read"
     refused = client.post("/api/claims/CLM-1001/work", json={**WORK, "steps": [step]})
     assert refused.status_code == 422
+
+
+def test_a_sign_off_asks_the_agent_to_resume_the_claim(client, monkeypatch, caplog):
+    told = []
+
+    def post(path, body):
+        told.append(path)
+        raise httpx.ReadTimeout("no answer")
+
+    monkeypatch.setattr(agent_service, "post", post)
+    decide(client, "CLM-1003", 3750)
+    assert sign_off(client).json()["status"] == "decided"
+    assert told == ["/claims/CLM-1003/resume"]
+    assert "The agent did not hear" in caplog.text
+    assert client.get("/api/claims/CLM-1003").json()["payment"]["amount"] == 3750
+    assert sign_off(client).status_code == 409
+    assert len(told) == 1

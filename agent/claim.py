@@ -22,7 +22,7 @@ from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolInvocationError
 from langgraph.runtime import Runtime
 from langgraph.store.base import BaseStore
-from langgraph.types import RetryPolicy
+from langgraph.types import Command, RetryPolicy, interrupt
 
 from agent import check, memory
 from agent.main import (
@@ -47,6 +47,8 @@ from agent.tracing import tracing
 
 MODEL_CALL_LIMIT = 30
 RECURSION_LIMIT = 100
+# The channel LangGraph saves a pause on
+INTERRUPT = "__interrupt__"
 
 
 class ClaimState(TypedDict):
@@ -113,13 +115,23 @@ def after_agent(state: ClaimState) -> str:
 
 
 def after_tools(state: ClaimState) -> str:
-    """Carry on until there is a decision."""
-    return "remember" if state.get("status") else "agent"
+    """Carry on until there is a decision, then pay what needs no sign-off."""
+    if not (status := state.get("status")):
+        return "agent"
+    return "pay" if status == "in_progress" else after_payment(state)
 
 
-def after_remember(state: ClaimState) -> str:
-    """Pay what needs no sign-off. The backend pays the rest after a sign-off."""
-    return "pay" if state.get("status") == "in_progress" else END
+def after_payment(state: ClaimState) -> str:
+    """Wait for a handler where the claim does, and remember the rest."""
+    held = state.get("status") == "awaiting_sign_off"
+    return "wait_for_sign_off" if held else "remember"
+
+
+def is_paused(thread_id: str, checkpointer: BaseCheckpointSaver[str]) -> bool:
+    """Say whether a claim's thread waits for a handler's answer."""
+    saved = checkpointer.get_tuple({"configurable": {"thread_id": thread_id}})
+    writes = (saved and saved.pending_writes) or []
+    return any(channel == INTERRUPT for _, channel, _ in writes)
 
 
 def refer(claim_id: str, reason: str) -> str:
@@ -155,6 +167,14 @@ def remember(store: BaseStore, job: Job, recorder: Recorder) -> None:
         recorder.record([detailed("memory_save", what, saved, [])], None)
 
 
+def wait_for_sign_off(job: Job, state: ClaimState) -> dict[str, str]:
+    """Pause until a handler answers. Nobody signs off an evaluation's copy."""
+    if not job.evaluation:
+        # A resume runs this from the top, so nothing goes before it
+        interrupt("sign_off")
+    return {"status": "decided"}
+
+
 def retry(attempts: int, on: Any) -> RetryPolicy:
     """Return how often, and on what, a part of the graph is tried again."""
     return RetryPolicy(
@@ -167,9 +187,11 @@ def add_edges(builder: StateGraph[ClaimState]) -> None:
     builder.add_edge(START, "security_check")
     builder.add_conditional_edges("security_check", after_check, ["agent", END])
     builder.add_conditional_edges("agent", after_agent, ["tools", END])
-    builder.add_conditional_edges("tools", after_tools, ["agent", "remember"])
-    builder.add_conditional_edges("remember", after_remember, ["pay", END])
-    builder.add_edge("pay", END)
+    decided = ["wait_for_sign_off", "remember"]
+    builder.add_conditional_edges("tools", after_tools, ["agent", "pay", *decided])
+    builder.add_conditional_edges("pay", after_payment, decided)
+    builder.add_edge("wait_for_sign_off", "remember")
+    builder.add_edge("remember", END)
 
 
 def build_graph(
@@ -232,8 +254,9 @@ def build_graph(
     builder.add_node("security_check", security_check, retry_policy=dropped)
     builder.add_node("agent", agent, retry_policy=failed)
     builder.add_node("tools", tools, retry_policy=dropped)
-    builder.add_node("remember", save, retry_policy=dropped)
     builder.add_node("pay", pay, retry_policy=dropped)
+    builder.add_node("wait_for_sign_off", partial(wait_for_sign_off, job))
+    builder.add_node("remember", save, retry_policy=dropped)
 
     add_edges(builder)
     return builder.compile(checkpointer=checkpointer, store=store)
@@ -258,9 +281,9 @@ def work(
     llm: BaseChatModel,
     checkpointer: BaseCheckpointSaver[str],
 ) -> str:
-    """Work one claim in progress on its thread until it is decided or waits for a
-    sign-off, carrying on from its last saved step if it has one. Return the agent's
-    last words."""
+    """Work one claim on its thread until it is decided or waits for a sign-off,
+    carrying on from its last saved step, or from its pause, if it has one. Return the
+    agent's last words."""
     graph = build_graph(job, llm, checkpointer)
     parts = {"run": job.run_id, "round": job.round_id}
     tags = [f"{name}-{id_}" for name, id_ in parts.items() if id_]
@@ -271,7 +294,9 @@ def work(
             "callbacks": callbacks,
             "metadata": {"langfuse_tags": tags},
         }
-        started = graph.get_state(config).created_at
-        step = None if started else beginning(job.claim_id, instructions)
+        saved = graph.get_state(config)
+        step: Any = None if saved.created_at else beginning(job.claim_id, instructions)
+        if saved.interrupts:
+            step = Command(resume="signed_off")
         result = graph.invoke(step, config, durability="sync")
     return result["messages"][-1].text

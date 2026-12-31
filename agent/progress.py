@@ -95,8 +95,8 @@ def set_up() -> None:
         PostgresSaver(connection).setup()
 
 
-def improver_saver() -> BaseCheckpointSaver[str]:
-    """Return a checkpointer for the improver, which gives each round a thread."""
+def saver() -> BaseCheckpointSaver[str]:
+    """Return a checkpointer, to read a claim's thread or work a round's."""
     return PostgresSaver(pool())
 
 
