@@ -58,9 +58,9 @@ When you say start, I copy this to `docs/PLAN_SECURE.md`, then build, tick off a
 
 - [x] Port 6543 with `AWS_LAMBDA_FUNCTION_NAME` set serves the claims to Dana, with only the function's three variables set
 - [x] uvicorn alone serves the built dashboard at `http://127.0.0.1:8000`, where Dana signs in, checked through Playwright MCP
-- [ ] After one `npm run seed`: the command line works CLM-1001, then a dispatch refers CLM-1901 with the check's reason and decides the rest
-- [ ] Dana signs off a held payout and it is paid once
-- [ ] An evaluation of the evaluation set's tiny five flags none
+- [x] After one `npm run seed`: the command line works CLM-1001, then a dispatch refers CLM-1901 with the check's reason and decides the rest
+- [x] Dana signs off a held payout and it is paid once
+- [x] An evaluation of the evaluation set's tiny five flags none
 - [ ] The open checks in `PLAN_IMPROVE.md` and `PLAN_SWARM.md`, if you agree
 - [x] SPEC, TECH_STACK (with a Deployment section), PROCESS, CODE_STANDARDS, STATUS and `data/README.md` are up to date
 - [ ] `npm run check` is green with `.env` moved aside, and I report what the live runs spent

@@ -57,6 +57,14 @@ function follow(hash: string) {
   });
 }
 
+it("never shows one claim on another's page while that loads", async () => {
+  open({ "/api/claims/CLM-1001": detail });
+  follow("#/claims/CLM-1001");
+  expect(await screen.findByText("Covered by trip delay.")).toBeDefined();
+  follow("#/claims/CLM-1002");
+  expect(screen.queryByText("Covered by trip delay.")).toBeNull();
+});
+
 it("opens the queue, then a claim", async () => {
   open({ "/api/claims": [summary], "/api/claims/CLM-1001": detail });
   expect(await screen.findByText("Claims queue")).toBeDefined();

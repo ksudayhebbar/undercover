@@ -61,9 +61,11 @@ function Navigation({ hash }: Readonly<{ hash: string }>) {
 
 function Page({ hash }: Readonly<{ hash: string }>) {
   const claim = /^#\/claims\/([\w-]+)$/.exec(hash);
-  if (claim?.[1]) return <ClaimView claimId={claim[1]} />;
+  // A key each, so one claim never shows on another's page while that loads
+  if (claim?.[1]) return <ClaimView key={claim[1]} claimId={claim[1]} />;
   const evaluation = /^#\/scoreboard\/(\d+)$/.exec(hash);
-  if (evaluation?.[1]) return <EvaluationView runId={evaluation[1]} />;
+  if (evaluation?.[1])
+    return <EvaluationView key={evaluation[1]} runId={evaluation[1]} />;
   if (hash === "#/scoreboard") return <Scoreboard />;
   const version = /^#\/configuration(?:\/(\d+))?$/.exec(hash);
   if (version) return <Configuration selected={version[1]} />;

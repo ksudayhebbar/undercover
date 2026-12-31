@@ -50,9 +50,9 @@ Once you approve, I'll save this as `docs/PLAN_RUNTIME.md`, then build one phase
 
 ## Live checks and docs
 
-- [ ] After the reseed: the open checks in `docs/PLAN_CONTEXT.md`, then a dispatch, with a second start refused on the dashboard
-- [ ] As Dana Whitfield, through the Playwright MCP server: send one claim back and see it decided again, and sign off another
-- [ ] An evaluation of the tiny five, and a report of what the runs spent
+- [x] After the reseed: the open checks in `docs/PLAN_CONTEXT.md`, then a dispatch, with a second start refused on the dashboard
+- [x] As Dana Whitfield, through the Playwright MCP server: send one claim back and see it decided again, and sign off another
+- [x] An evaluation of the tiny five, and a report of what the runs spent
 - [x] SPEC, TECH_STACK with its Deployment section, PROCESS, CODE_STANDARDS and STATUS are up to date
 - [x] `npm run check` is green with `.env` moved aside
 

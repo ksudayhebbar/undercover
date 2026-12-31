@@ -95,13 +95,13 @@ Five phases, one for each step of the brief, then the live checks. Each phase en
 
 With memory off, on the direct route, on the default model:
 
-- [ ] After one reseed: `uv run -m agent CLM-1001` records a complete decision
-- [ ] `uv run -m agent CLM-1005`, then `uv run -m agent CLM-1006`
-- [ ] A dispatch works the rest of the queue, and refers CLM-1901
-- [ ] An evaluation of the evaluation set's tiny five
-- [ ] Through the Playwright MCP server, Dana sees both claims' tool calls, lookups with their sources, Context used, and the decision with its calculation
-- [ ] SPEC, TECH_STACK, PROCESS, CODE_STANDARDS, STATUS and `data/README.md` are up to date
-- [ ] `npm run check` is green with `.env` moved aside, and I report what the runs spent
+- [x] After one reseed: `uv run -m agent CLM-1001` records a complete decision
+- [x] `uv run -m agent CLM-1005`, then `uv run -m agent CLM-1006`
+- [x] A dispatch works the rest of the queue, and refers CLM-1901
+- [x] An evaluation of the evaluation set's tiny five
+- [x] Through the Playwright MCP server, Dana sees both claims' tool calls, lookups with their sources, Context used, and the decision with its calculation
+- [x] SPEC, TECH_STACK, PROCESS, CODE_STANDARDS, STATUS and `data/README.md` are up to date
+- [x] `npm run check` is green with `.env` moved aside, and I report what the runs spent
 
 These runs also cover the open live checks in `docs/PLAN_SECURE.md`, apart from the sign-off of a held payout, which I'd do in the same session.
 
