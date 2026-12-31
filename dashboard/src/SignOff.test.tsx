@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { marcus, renderFor, stubApi } from "./fixtures";
 import { SignOff } from "./SignOff";
@@ -61,4 +67,27 @@ it("says when the Gateway refused the payment", () => {
   renderFor(<SignOff claimId="CLM-1003" payout={3750} limit={5000} />);
   expect(screen.getByText(/The Gateway refused the payment of/)).toBeDefined();
   expect(screen.queryByText(/over the approval limit/)).toBeNull();
+});
+
+it("sends the decision back with a note", async () => {
+  const path = "/api/claims/CLM-1003/send-back";
+  const fetchMock = stubApi({ [path]: {} });
+  renderFor(<SignOff claimId="CLM-1003" payout={3750} limit={1000} />);
+  fireEvent.click(screen.getByRole("button", { name: "Send back" }));
+  const dialog = within(screen.getByRole("dialog"));
+  const note = dialog.getByLabelText<HTMLTextAreaElement>(
+    "What should the agent look at again?",
+  );
+  expect([note.required, note.maxLength]).toEqual([true, 1000]);
+  fireEvent.change(note, { target: { value: "Check the receipt." } });
+  fireEvent.click(dialog.getByRole("button", { name: "Send back" }));
+  await waitFor(() => {
+    expect(fetchMock).toHaveBeenCalledWith(
+      path,
+      expect.objectContaining({ body: '{"note":"Check the receipt."}' }),
+    );
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 });

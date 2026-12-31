@@ -1,5 +1,5 @@
 import { day, label, money, type ClaimDetail } from "./api";
-import { DecisionPanel } from "./DecisionPanel";
+import { DecisionPanel, SentBackPanel } from "./DecisionPanel";
 import { PageHeader } from "./PageHeader";
 import { StatusBadge } from "./StatusBadge";
 import { Steps } from "./Steps";
@@ -51,6 +51,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
       <div className="columns">
         <div>
           <DecisionPanel decision={detail.decision} detail={detail} />
+          <SentBackPanel sent={detail.sent_back} />
           <Steps claimId={claim.claim_id} />
 
           <section className="panel">

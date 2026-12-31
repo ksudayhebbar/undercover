@@ -128,13 +128,13 @@ def start_evaluation(request: EvaluationRequest) -> dict[str, str]:
 def resume_claim(claim_id: str) -> dict[str, str]:
     """Carry on a paused claim with its handler's answer, beside any run."""
     try:
-        harness.check_paused(claim_id)
-    except (harness.NotPaused, BackendError) as error:
+        resumed = harness.resume(claim_id, claim_model)
+    except (harness.CannotResume, BackendError) as error:
         raise HTTPException(409, str(error)) from error
 
     def work() -> None:
         try:
-            print(harness.work_claim(claim_id, None, claim_model), flush=True)
+            print(resumed(), flush=True)
         except Exception as error:  # the claim keeps its place for the next dispatch
             print(f"{claim_id}: left as it is ({error!r})", flush=True)
         finally:

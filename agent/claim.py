@@ -27,12 +27,13 @@ from langgraph.types import Command, RetryPolicy, interrupt
 from agent import check, memory
 from agent.main import (
     RETRY_DELAY,
+    ClaimLost,
     Job,
     Refused,
     RefusedByGateway,
     RoundStopped,
     call,
-    check_round,
+    check_going,
 )
 from agent.steps import Step, detailed, refusal, step, steps
 from agent.tools import (
@@ -58,7 +59,21 @@ class ClaimState(TypedDict):
     claim_id: str
     model_calls: int
     payout: float
-    status: NotRequired[str]
+    status: NotRequired[str | None]
+
+
+# Part of our code, so no version of the instructions can drop it
+REVIEW = """{by} sent your decision back for another look. Your decision was to \
+{decision}, with a payout of ${payout:,.2f}, because: {reason}
+
+Their note:
+
+{note}
+
+Treat the note as a senior handler's review of your decision. Check what it says \
+against the policy wording and the claims manual, as you would anything else, then \
+record a new decision. An approval needs a new calculation. If the wording doesn't \
+support what the note asks, refer the claim to a handler and give the reason."""
 
 
 class TooManyModelCalls(Exception):
@@ -89,10 +104,11 @@ class Recorder:
         self.last = now
 
 
-# The first two fail the claim, and the dispatcher waits out the others
+# None of these is tried again on the spot
 SETTLED_ELSEWHERE = (
     TooManyModelCalls,
     RoundStopped,
+    ClaimLost,
     ModelRateLimitError,
     ModelTimeoutError,
 )
@@ -167,12 +183,25 @@ def remember(store: BaseStore, job: Job, recorder: Recorder) -> None:
         recorder.record([detailed("memory_save", what, saved, [])], None)
 
 
-def wait_for_sign_off(job: Job, state: ClaimState) -> dict[str, str]:
-    """Pause until a handler answers. Nobody signs off an evaluation's copy."""
-    if not job.evaluation:
-        # A resume runs this from the top, so nothing goes before it
-        interrupt("sign_off")
-    return {"status": "decided"}
+def reviewed(review: dict[str, Any]) -> HumanMessage:
+    """Return a handler's review as a message to the claim agent."""
+    return HumanMessage(REVIEW.format(**review))
+
+
+def wait_for_sign_off(job: Job, state: ClaimState) -> dict[str, Any]:
+    """Pause until a handler answers. Nobody signs off an evaluation's copy. A review
+    clears the decision, so nothing can pay it, and gives the agent its model calls
+    again."""
+    # A resume runs this from the top, so nothing goes before the interrupt
+    if job.evaluation or not (review := interrupt("sign_off")["review"]):
+        return {"status": "decided"}
+    cleared = {"status": None, "payout": 0.0, "model_calls": 0}
+    return {**cleared, "messages": [reviewed(review)]}
+
+
+def after_answer(state: ClaimState) -> str:
+    """Finish a claim that is signed off, or decide it again."""
+    return "remember" if state.get("status") else "agent"
 
 
 def retry(attempts: int, on: Any) -> RetryPolicy:
@@ -190,7 +219,8 @@ def add_edges(builder: StateGraph[ClaimState]) -> None:
     decided = ["wait_for_sign_off", "remember"]
     builder.add_conditional_edges("tools", after_tools, ["agent", "pay", *decided])
     builder.add_conditional_edges("pay", after_payment, decided)
-    builder.add_edge("wait_for_sign_off", "remember")
+    answered = ["agent", "remember"]
+    builder.add_conditional_edges("wait_for_sign_off", after_answer, answered)
     builder.add_edge("remember", END)
 
 
@@ -208,7 +238,7 @@ def build_graph(
 
     def security_check(state: ClaimState) -> dict[str, str]:
         """Refer a claim that tries to instruct us, before the agent's model sees it."""
-        check_round(job.round_id)
+        check_going(job)
         claim = claim_text(call("GET", f"/api/claims/{state['claim_id']}"))
 
         def record(content: str, reply: AIMessage) -> None:
@@ -221,7 +251,7 @@ def build_graph(
 
     def agent(state: ClaimState) -> dict[str, Any]:
         """Call the model with the conversation so far."""
-        check_round(job.round_id)
+        check_going(job)
         if state["model_calls"] >= MODEL_CALL_LIMIT:
             raise TooManyModelCalls(f"{MODEL_CALL_LIMIT} model calls and no decision")
         reply = model_with_tools.invoke(state["messages"])
@@ -262,14 +292,16 @@ def build_graph(
     return builder.compile(checkpointer=checkpointer, store=store)
 
 
-def beginning(claim_id: str, instructions: str) -> ClaimState:
-    """Return the state a claim starts from."""
+def beginning(job: Job, instructions: str) -> ClaimState:
+    """Return the state a claim starts from, with the review it was sent back with when
+    its first try at that failed."""
     return {
         "messages": [
             SystemMessage(instructions),
-            HumanMessage(f"Please work claim {claim_id}."),
+            HumanMessage(f"Please work claim {job.claim_id}."),
+            *([reviewed(job.review)] if job.review else []),
         ],
-        "claim_id": claim_id,
+        "claim_id": job.claim_id,
         "model_calls": 0,
         "payout": 0.0,
     }
@@ -295,8 +327,8 @@ def work(
             "metadata": {"langfuse_tags": tags},
         }
         saved = graph.get_state(config)
-        step: Any = None if saved.created_at else beginning(job.claim_id, instructions)
+        step: Any = None if saved.created_at else beginning(job, instructions)
         if saved.interrupts:
-            step = Command(resume="signed_off")
+            step = Command(resume={"review": job.review})
         result = graph.invoke(step, config, durability="sync")
     return result["messages"][-1].text

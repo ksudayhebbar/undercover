@@ -1,5 +1,4 @@
 from collections.abc import Iterator
-from contextlib import nullcontext
 from typing import Any
 from uuid import uuid4
 
@@ -28,7 +27,6 @@ JOB = Job("CLM-1001", "CLM-1001-test", "POL-2001", "CUS-3001", version=1)
 def saver(monkeypatch) -> InMemorySaver:
     """Save the agent's progress in memory, for as long as the test runs."""
     memory = InMemorySaver()
-    monkeypatch.setattr(progress, "saved", lambda _: nullcontext(memory))
     monkeypatch.setattr(progress, "saver", lambda: memory)
     monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
     return memory

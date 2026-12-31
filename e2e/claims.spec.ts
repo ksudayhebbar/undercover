@@ -98,3 +98,33 @@ test("a sign-off on the dashboard pays the claim", async ({
     page.getByText("Paid $3,750.00 after sign-off by Dana Whitfield"),
   ).toBeVisible();
 });
+
+test("a claim sent back with a note is decided again", async ({
+  page,
+  request,
+}) => {
+  const note = "The airline already paid part of this.";
+  await work(request, "CLM-1011", 3750);
+  await signIn(page);
+  await page.goto("/#/claims/CLM-1011");
+  await page.getByRole("button", { name: "Send back" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("What should the agent look at again?").fill(note);
+  await dialog.getByRole("button", { name: "Send back" }).click();
+  await expect(page.getByText(/the next dispatch works/)).toBeVisible();
+
+  await request.post("/api/claims/CLM-1011/reopen");
+  await decide(request, "CLM-1011", {
+    decision: "approve",
+    payout: 900,
+    reason: "A second stub decision.",
+    section: "Section 5, Baggage",
+  });
+  await request.post("/api/claims/CLM-1011/payment", { data: { amount: 900 } });
+  await expect(page.getByText("Paid $900.00")).toBeVisible();
+  const sent = page.getByRole("region", { name: "Sent back to the agent" });
+  await expect(sent.getByText("$3,750.00")).toBeVisible();
+  await expect(sent.getByText(note)).toBeVisible();
+  await expect(sent.getByText(/^Dana Whitfield on/)).toBeVisible();
+  await expect(page.getByText(`Dana Whitfield: ${note}`)).toBeVisible();
+});

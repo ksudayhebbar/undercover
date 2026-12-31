@@ -4,11 +4,12 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import Connection, func, insert, select
+from sqlalchemy import Connection, func, insert, not_, select
 
 from backend import agent_service, configuration, db
 from backend.auth import AGENT, HANDLER, Handler
 from backend.db import Db
+from backend.holds import is_held
 
 router = APIRouter()
 Agents = Annotated[int, Field(ge=1, le=db.MAX_AGENTS)]
@@ -105,7 +106,9 @@ def summary(claims: list[dict[str, Any]]) -> dict[str, Any]:
         "referred": made.count("refer"),
         "awaiting_sign_off": where.get("awaiting_sign_off", []),
         "needs_handler": where.get("needs_handler", []),
-        "unfinished": where.get("in_progress", []) + where.get("waiting", []),
+        "unfinished": sum(
+            (where.get(s, []) for s in ("in_progress", "waiting", "sent_back")), []
+        ),
     }
 
 
@@ -117,10 +120,12 @@ def ask_for_dispatch(request: DispatchRequest, _: Handler) -> dict[str, str]:
 
 @router.post("/api/dispatches", operation_id="create_dispatch", dependencies=AGENT)
 def create_dispatch(new: DispatchRequest, conn: Db) -> dict[str, int]:
-    """Create a dispatch over the claims in progress and waiting, oldest first."""
+    """Create a dispatch over the claims nobody is working, oldest first: those in
+    progress, waiting or sent back."""
     query = select(db.claims).where(
         db.claims.c.run_id.is_(None),
-        db.claims.c.status.in_(["in_progress", "waiting"]),
+        db.claims.c.status.in_(["in_progress", "waiting", "sent_back"]),
+        not_(is_held()),
     )
     rows = sorted(
         conn.execute(query),

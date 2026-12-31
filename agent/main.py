@@ -49,6 +49,14 @@ class RoundStopped(Exception):
 stopped_rounds: set[int] = set()
 
 
+class ClaimLost(Exception):
+    """Another worker took a claim we had gone quiet on."""
+
+
+# The claims we held and lost
+lost_claims: set[str] = set()
+
+
 def check_round(round_id: int | None) -> None:
     """Raise when the round some work is for has been stopped."""
     if round_id in stopped_rounds:
@@ -104,7 +112,8 @@ class Configuration:
 @dataclass(frozen=True)
 class Job:
     """A claim to work: its thread, whose it is, the version of the configuration that
-    works it, and the run and round it is part of."""
+    works it, the run and round it is part of, and the handler's review it was sent back
+    with."""
 
     claim_id: str
     thread_id: str
@@ -114,6 +123,14 @@ class Job:
     run_id: int | None = None
     round_id: int | None = None
     evaluation: bool = False
+    review: dict[str, Any] | None = None
+
+
+def check_going(job: Job) -> None:
+    """Raise when a claim is no longer ours to work, or its round has been stopped."""
+    if job.claim_id in lost_claims:
+        raise ClaimLost(f"{job.claim_id} was taken by another worker")
+    check_round(job.round_id)
 
 
 def configuration(claim_id: str) -> Configuration:

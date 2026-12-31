@@ -340,6 +340,11 @@ td .mono,
   background: var(--coral);
 }
 
+.badge-sent_back {
+  background: var(--cerulean);
+  color: #fff;
+}
+
 .badge-decided,
 .badge-finished,
 .badge-current,

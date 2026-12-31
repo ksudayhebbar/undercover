@@ -80,6 +80,9 @@ claims = Table(
     Column("status", Text, nullable=False),
     Column("attempts", Integer, nullable=False, default=0),
     Column("thread_id", Text),
+    # Who is working the claim, and when they last said so
+    Column("held_by", Text),
+    Column("held_at", UtcTime),
     # An evaluation works copies, which belong to its run and stay out of the queue
     Column("run_id", Integer),
     Column("copy_of", Text),
@@ -101,21 +104,41 @@ documents = Table(
     Column("version", Text, nullable=False),
     Column("text", Text, nullable=False),
 )
+
+
+def decision_record() -> list[Column[Any]]:
+    """Return the columns of a decision's record."""
+    return [
+        Column("decision", Text, nullable=False),
+        money("payout"),
+        Column("reason", Text, nullable=False),
+        Column("section", Text, nullable=False),
+        # An approval's, and none for a decline or a referral
+        Column("calculation", JSON(none_as_null=True)),
+        Column("decided_by", Text, nullable=False),
+        Column("manual_version", Text, nullable=False),
+        # The limit when it was made, which a later change of the setting leaves alone
+        money("approval_limit"),
+        created("decided_at"),
+    ]
+
+
 decisions = Table(
     "decisions",
     metadata,
     Column("claim_id", Text, primary_key=True),
-    Column("decision", Text, nullable=False),
-    money("payout"),
-    Column("reason", Text, nullable=False),
-    Column("section", Text, nullable=False),
-    # An approval's, and none for a decline or a referral
-    Column("calculation", JSON(none_as_null=True)),
-    Column("decided_by", Text, nullable=False),
-    Column("manual_version", Text, nullable=False),
-    # The limit when it was made, which a later change of the setting leaves alone
-    money("approval_limit"),
-    created("decided_at"),
+    *decision_record(),
+)
+# The decisions a handler sent back, each with their note
+sent_back = Table(
+    "sent_back",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("claim_id", Text, nullable=False, index=True),
+    *decision_record(),
+    Column("note", Text, nullable=False),
+    Column("sent_back_by", Text, nullable=False),
+    created("sent_back_at"),
 )
 payments = Table(
     "payments",

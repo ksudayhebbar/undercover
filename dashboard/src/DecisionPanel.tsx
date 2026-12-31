@@ -5,6 +5,7 @@ import {
   type Calculation,
   type ClaimDetail,
   type Decision,
+  type SentBack,
 } from "./api";
 import { useHandlerName } from "./session";
 import { SignOff } from "./SignOff";
@@ -75,6 +76,45 @@ function CalculationTable({
   );
 }
 
+function Verdict({ decision }: Readonly<{ decision: Decision }>) {
+  return (
+    <p className="decision">
+      <span className={`verdict verdict-${decision.decision}`}>
+        {label(decision.decision)}
+      </span>{" "}
+      <span className="mono">{money(decision.payout)}</span>
+    </p>
+  );
+}
+
+export function SentBackPanel({ sent }: Readonly<{ sent: SentBack[] }>) {
+  const nameOf = useHandlerName();
+  if (sent.length === 0) return null;
+  return (
+    <section className="panel" aria-labelledby="sent-back">
+      <h2 id="sent-back">Sent back to the agent</h2>
+      {sent.map((decision) => (
+        <article key={decision.id} className="document">
+          <Verdict decision={decision} />
+          <p>{decision.reason}</p>
+          <dl>
+            <dt>Section</dt>
+            <dd>{decision.section}</dd>
+            <dt>Decided on</dt>
+            <dd>{time(decision.decided_at)}</dd>
+            <dt>Sent back by</dt>
+            <dd>
+              {nameOf(decision.sent_back_by)} on {time(decision.sent_back_at)}
+            </dd>
+            <dt>Note</dt>
+            <dd>{decision.note}</dd>
+          </dl>
+        </article>
+      ))}
+    </section>
+  );
+}
+
 export function DecisionPanel({
   decision,
   detail,
@@ -87,12 +127,7 @@ export function DecisionPanel({
       <h2>Decision</h2>
       {decision ? (
         <>
-          <p className="decision">
-            <span className={`verdict verdict-${decision.decision}`}>
-              {label(decision.decision)}
-            </span>{" "}
-            <span className="mono">{money(decision.payout)}</span>
-          </p>
+          <Verdict decision={decision} />
           <p>{decision.reason}</p>
           {decision.calculation && (
             <CalculationTable calculation={decision.calculation} />
@@ -110,7 +145,11 @@ export function DecisionPanel({
           <PaymentLine decision={decision} detail={detail} />
         </>
       ) : (
-        <p>No decision yet</p>
+        <p>
+          {detail.claim.status === "sent_back"
+            ? "Sent back, and waiting for the agent. If the agent couldn't be reached, the next dispatch works this claim."
+            : "No decision yet"}
+        </p>
       )}
     </section>
   );

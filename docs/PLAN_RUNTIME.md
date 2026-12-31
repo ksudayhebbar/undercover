@@ -29,9 +29,9 @@ Once you approve, I'll save this as `docs/PLAN_RUNTIME.md`, then build one phase
 
 - Add `send_back_claim`, the sent back status, a history of sent-back decisions, the claim hold, and the note as a message in the agent's code
 - Add the Send back button and note, and show earlier decisions on the claim page
-- [ ] pytest: the refusals; a sign-off and a send back at once, where only one wins; a resume and a dispatch at once, where only one takes the claim
-- [ ] pytest: a new decision is paid or waits again; the next dispatch works a send back the agent never received; a dispatch leaves a resuming claim alone
-- [ ] vitest and Playwright: the required note, both decisions, and who sent it back and when
+- [x] pytest: the refusals; a sign-off and a send back at once, where only one wins; a resume and a dispatch at once, where only one takes the claim
+- [x] pytest: a new decision is paid or waits again; the next dispatch works a send back the agent never received; a dispatch leaves a resuming claim alone
+- [x] vitest and Playwright: the required note, both decisions, and who sent it back and when
 
 ## Phase 3: The agent as an AgentCore app
 

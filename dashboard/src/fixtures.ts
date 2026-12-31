@@ -88,6 +88,7 @@ export const detail: ClaimDetail = {
     signed_off_at: null,
     paid_at: "2026-12-18T04:35:11Z",
   },
+  sent_back: [],
 };
 
 export const dispatch: Dispatch = {

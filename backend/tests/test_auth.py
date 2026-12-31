@@ -12,6 +12,7 @@ from backend.tests.sign_in import AGENT, API_KEY, signed_in
 
 HANDLER_ACTIONS = {
     "sign_off",
+    "send_back_claim",
     "ask_for_dispatch",
     "ask_for_evaluation",
     "change_setting",
@@ -65,6 +66,7 @@ def test_every_handler_action_checks_the_handler():
     ("path", "body"),
     [
         ("/api/claims/CLM-1003/sign-off", None),
+        ("/api/claims/CLM-1003/send-back", {"note": "Look again."}),
         ("/api/agent/dispatch", {"agents": 3}),
         ("/api/agent/evaluation", {"claim_set": "held_out", "tiny": True, "agents": 3}),
     ],

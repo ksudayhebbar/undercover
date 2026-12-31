@@ -11,6 +11,7 @@ const KIND_LABELS: Record<Step["kind"], string> = {
   memory_search: "Searches memory",
   memory_save: "Saves to memory",
   refusal: "Refused",
+  sent_back: "Sent back",
 };
 
 const PREVIEW_CHARS = 160;

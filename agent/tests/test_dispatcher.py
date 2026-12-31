@@ -1,13 +1,12 @@
 import time
 from collections import Counter
-from contextlib import nullcontext
 from threading import Lock
 
 import pytest
 from langchain_core.exceptions import ModelRateLimitError, ModelTimeoutError
 from sqlalchemy import select, update
 
-from agent import dispatcher, harness, progress
+from agent import dispatcher, harness, hold
 from agent.tests.conftest import ClaimModel, StoppingModel, factory, script_for, swarm
 from backend import db
 
@@ -160,12 +159,12 @@ def test_the_summary_comes_from_the_records(api):
 
 
 @pytest.mark.usefixtures("short_queue")
-def test_a_claim_the_service_is_resuming_is_skipped(api, monkeypatch, saver):
-    def saved(claim_id):
-        return nullcontext(None if claim_id == "CLM-1001" else saver)
-
-    monkeypatch.setattr(progress, "saved", saved)
-    found = dispatch(api, 5, swarm())
+def test_a_claim_taken_as_a_dispatch_starts_is_skipped(api):
+    run_id = api.post("/api/dispatches", json={"agents": 5}).json()["run_id"]
+    hold.take("CLM-1001", None)
+    dispatcher.work_run(run_id, 5, swarm())
+    current = api.get("/api/dispatches/current").json()
+    found = {**current, "by_id": {c["claim_id"]: c for c in current["claims"]}}
     assert found["by_id"]["CLM-1001"]["status"] == "waiting"
     assert found["summary"]["approved"] == 4
 

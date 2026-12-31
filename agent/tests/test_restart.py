@@ -1,13 +1,11 @@
 """Work that is stopped, as by Ctrl-C or a crash, and carried on by the next run."""
 
-from contextlib import nullcontext
-
 import pytest
 from langchain_core.exceptions import ModelRateLimitError
 from sqlalchemy import select
 
 from agent import __main__ as cli
-from agent import claim, progress
+from agent import claim, hold
 from agent.tests.conftest import (
     BrokenModel,
     StoppingModel,
@@ -97,8 +95,8 @@ def test_a_claim_that_fails_twice_is_left_for_a_handler(api):
     assert stored("CLM-1001") == (2, None)
 
 
-def test_a_claim_held_elsewhere_is_left_alone(api, monkeypatch):
-    monkeypatch.setattr(progress, "saved", lambda _: nullcontext())
+def test_a_claim_held_elsewhere_is_left_alone(api):
+    hold.take("CLM-1002", None)
     assert work_alone("CLM-1002", factory()) == "CLM-1002: already being worked"
 
 

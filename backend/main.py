@@ -5,7 +5,7 @@ from asyncio import Semaphore
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import uuid4
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
@@ -14,6 +14,7 @@ from mangum import Mangum
 from pydantic import (
     BaseModel,
     Field,
+    StringConstraints,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -23,6 +24,7 @@ from sqlalchemy import (
     Connection,
     RowMapping,
     Table,
+    delete,
     insert,
     select,
     tuple_,
@@ -36,6 +38,7 @@ from backend import (
     configuration,
     db,
     evaluations,
+    holds,
     improvement,
     payout,
     runs,
@@ -88,6 +91,7 @@ app = FastAPI(
 # Lambda never runs the lifespan
 app.state.slots = Semaphore(db.POOL_SIZE)
 app.include_router(agent_api.router)
+app.include_router(holds.router)
 app.include_router(runs.router)
 app.include_router(evaluations.router)
 app.include_router(configuration.router)
@@ -122,6 +126,14 @@ class Decision(BaseModel):
         if self.decision != "approve" and self.payout != 0:
             raise incomplete("only an approval has a payout, so this one must be 0")
         return self
+
+
+class Review(BaseModel):
+    """A handler's note on a decision they send back."""
+
+    note: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+    ]
 
 
 class Payment(BaseModel):
@@ -266,7 +278,7 @@ def list_claims(conn: Db) -> list[dict[str, Any]]:
 
 @app.get("/api/claims/{claim_id}", operation_id="get_claim", dependencies=EITHER)
 def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
-    """Get a claim in full, with its policy, plan, customer and decision."""
+    """Get a claim in full, with its policy, plan, customer and decisions."""
     found = claim_so_far(conn, claim_id)
     claim = found["claim"]
     keys = [("policy", claim["policy_id"]), ("customer", claim["customer_id"])]
@@ -283,7 +295,15 @@ def get_claim(claim_id: str, conn: Db) -> dict[str, Any]:
         "add_ons": [records["add_on", add_on] for add_on in policy["add_ons"]],
         "customer": records["customer", claim["customer_id"]],
         "approval_limit": limit_on(conn, found["decision"]),
+        "sent_back": sent_back_on(conn, claim_id),
     }
+
+
+def sent_back_on(conn: Connection, claim_id: str) -> list[dict[str, Any]]:
+    """Return the decisions that were sent back on a claim, newest first."""
+    query = select(db.sent_back).where(db.sent_back.c.claim_id == claim_id)
+    ordered = query.order_by(db.sent_back.c.id.desc())
+    return [dict(found) for found in conn.execute(ordered).mappings()]
 
 
 def limit_on(conn: Connection, decision: dict[str, Any] | None) -> float:
@@ -359,6 +379,10 @@ def calculate_payout(claim_id: str, loss: payout.Loss, conn: Db) -> payout.Payou
     return found
 
 
+def new_thread(claim_id: str) -> str:
+    return f"{claim_id}-{uuid4().hex[:8]}"
+
+
 @app.post(
     "/api/claims/{claim_id}/start", operation_id="start_claim", dependencies=AGENT
 )
@@ -366,17 +390,29 @@ def start_claim(claim_id: str, conn: Db) -> dict[str, str]:
     """Mark a waiting claim as in progress, on a new thread for the agent."""
     claim_in(conn, claim_id, "waiting")
     improvement.check_run_goes_on(conn, claim_id)
-    thread_id = f"{claim_id}-{uuid4().hex[:8]}"
-    started = {"status": "in_progress", "thread_id": thread_id}
+    started = {"status": "in_progress", "thread_id": new_thread(claim_id)}
     update_claim(conn, claim_id, calculation=None, **started)
     return started
+
+
+@app.post(
+    "/api/claims/{claim_id}/reopen", operation_id="reopen_claim", dependencies=AGENT
+)
+def reopen_claim(claim_id: str, conn: Db) -> dict[str, str]:
+    """Take a sent-back claim for work, once, on its own thread if it still has one."""
+    claim = move_claim(conn, claim_id, "sent_back", "in_progress")
+    query = select(db.claims.c.thread_id).where(db.claims.c.claim_id == claim_id)
+    thread_id = conn.scalar(query) or new_thread(claim_id)
+    update_claim(conn, claim_id, thread_id=thread_id)
+    return {"status": claim["status"], "thread_id": thread_id}
 
 
 @app.post(
     "/api/claims/{claim_id}/release", operation_id="release_claim", dependencies=AGENT
 )
 def release_claim(claim_id: str, conn: Db) -> dict[str, str]:
-    """Put a failed claim back in the queue, or leave it for a handler."""
+    """Put a failed claim back in the queue, or leave it for a handler. One that was
+    sent back keeps its note for the next attempt."""
     claim_in(conn, claim_id, "in_progress")
     attempts = conn.execute(
         update(db.claims)
@@ -385,7 +421,9 @@ def release_claim(claim_id: str, conn: Db) -> dict[str, str]:
         .returning(db.claims.c.attempts)
     ).scalar_one()
     decided = row(conn, db.decisions, claim_id)
-    status = "waiting" if attempts < MAX_ATTEMPTS and not decided else "needs_handler"
+    status = "sent_back" if sent_back_on(conn, claim_id) else "waiting"
+    if attempts >= MAX_ATTEMPTS or decided:
+        status = "needs_handler"
     update_claim(conn, claim_id, status=status, thread_id=None)
     return {"status": status}
 
@@ -475,15 +513,20 @@ def hold_for_sign_off(claim_id: str, conn: Db) -> dict[str, Any]:
     return update_claim(conn, claim_id, status="awaiting_sign_off")
 
 
+def refuse_a_copy(conn: Connection, claim_id: str) -> None:
+    """Raise a 409 on an evaluation's copy, which no handler answers for."""
+    copy = select(db.claims.c.run_id).where(db.claims.c.claim_id == claim_id)
+    if conn.scalar(copy) is not None:
+        raise HTTPException(409, f"{claim_id} is part of an evaluation")
+
+
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
 def sign_off(
     claim_id: str, handler: SeniorHandler, conn: Db, background: BackgroundTasks
 ) -> dict[str, Any]:
     """Sign off a payout that waits for it as the signed-in handler, and pay it."""
+    refuse_a_copy(conn, claim_id)
     claim = move_claim(conn, claim_id, "awaiting_sign_off", "decided")
-    copy = select(db.claims.c.run_id).where(db.claims.c.claim_id == claim_id)
-    if conn.scalar(copy) is not None:
-        raise HTTPException(409, f"{claim_id} is part of an evaluation")
     signed = {
         "claim_id": claim_id,
         "signed_off_by": handler["handler_id"],
@@ -497,9 +540,35 @@ def sign_off(
     return claim
 
 
+@app.post("/api/claims/{claim_id}/send-back", operation_id="send_back_claim")
+def send_back_claim(
+    claim_id: str,
+    review: Review,
+    handler: SeniorHandler,
+    conn: Db,
+    background: BackgroundTasks,
+) -> dict[str, Any]:
+    """Send a decision that waits for a sign-off back to the agent, with a note."""
+    refuse_a_copy(conn, claim_id)
+    # A new decision needs a calculation of its own, and has both its attempts
+    fresh = {"calculation": None, "attempts": 0}
+    claim = move_claim(conn, claim_id, "awaiting_sign_off", "sent_back", **fresh)
+    sent = {"note": review.note, "sent_back_by": handler["handler_id"]}
+    decision = row(conn, db.decisions, claim_id)
+    conn.execute(insert(db.sent_back).values(**(decision or {}), **sent))
+    conn.execute(delete(db.decisions).where(db.decisions.c.claim_id == claim_id))
+    noted = f"{handler['name']}: {review.note}"
+    conn.execute(
+        insert(db.steps).values(claim_id=claim_id, kind="sent_back", content=noted)
+    )
+    background.add_task(agent_service.notify, f"/claims/{claim_id}/resume")
+    return claim
+
+
 @app.get("/api/claims/{claim_id}/thread", operation_id="get_thread", dependencies=AGENT)
 def get_thread(claim_id: str, conn: Db) -> dict[str, Any]:
-    """Get where a claim stands and whose it is, with its thread, run and round."""
+    """Get where a claim stands and whose it is, with its thread, run and round, and
+    the review it was last sent back with until it is decided again."""
     query = (
         select(
             db.claims.c.claim_id,
@@ -519,7 +588,20 @@ def get_thread(claim_id: str, conn: Db) -> dict[str, Any]:
         raise HTTPException(404, f"No claim {claim_id}")
     thread = dict(found)
     data = thread.pop("data")
-    return thread | {key: data[key] for key in ("policy_id", "customer_id")}
+    owners = {key: data[key] for key in ("policy_id", "customer_id")}
+    return {**thread, **owners, "review": review_of(conn, claim_id)}
+
+
+def review_of(conn: Connection, claim_id: str) -> dict[str, Any] | None:
+    """Return the latest decision sent back on a claim, with its note and who sent it,
+    or None when the claim has a decision again."""
+    sent = sent_back_on(conn, claim_id)
+    if not sent or row(conn, db.decisions, claim_id):
+        return None
+    handler = db.record(conn, "handler", sent[0]["sent_back_by"])
+    keys = ("decision", "payout", "reason", "note")
+    by = handler["name"] if handler else sent[0]["sent_back_by"]
+    return {**{key: sent[0][key] for key in keys}, "by": by}
 
 
 @app.get("/api/handlers", operation_id="list_handlers", dependencies=HANDLER)

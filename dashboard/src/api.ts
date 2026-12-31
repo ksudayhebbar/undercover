@@ -1,7 +1,12 @@
 import { supabase } from "./supabase";
 
 export type Status =
-  "waiting" | "in_progress" | "awaiting_sign_off" | "decided" | "needs_handler";
+  | "waiting"
+  | "in_progress"
+  | "awaiting_sign_off"
+  | "sent_back"
+  | "decided"
+  | "needs_handler";
 export type DecisionKind = "approve" | "decline" | "refer";
 
 export interface ClaimSummary {
@@ -44,6 +49,14 @@ export interface Decision {
   decided_at: string;
 }
 
+/** A decision a handler sent back to the agent. */
+export interface SentBack extends Decision {
+  id: number;
+  note: string;
+  sent_back_by: string;
+  sent_back_at: string;
+}
+
 export interface Source {
   file: string;
   system: string;
@@ -61,7 +74,8 @@ export interface Step {
     | "lookup"
     | "memory_search"
     | "memory_save"
-    | "refusal";
+    | "refusal"
+    | "sent_back";
   content: string;
   detail: { result: string; sources: Source[]; by_gateway: boolean } | null;
   created_at: string;
@@ -111,6 +125,7 @@ export interface ClaimDetail {
   run_id: number | null;
   decision: Decision | null;
   payment: Payment | null;
+  sent_back: SentBack[];
 }
 
 /** The header that says who is signed in. */
@@ -158,6 +173,7 @@ export const STATUS_LABELS: Record<Status, string> = {
   waiting: "Waiting",
   in_progress: "In progress",
   awaiting_sign_off: "Waiting for sign-off",
+  sent_back: "Sent back",
   decided: "Decided",
   needs_handler: "Left for a handler",
 };
