@@ -101,6 +101,7 @@ export const dispatch: Dispatch = {
   started_at: "2026-12-18T10:00:00Z",
   cost: 0.0123,
   seconds: 75,
+  note: null,
   claims: [
     {
       claim_id: "CLM-1001",
@@ -134,6 +135,7 @@ export const evaluation: EvaluationDetail = {
   started_at: "2026-12-18T11:00:00Z",
   cost: 0.02,
   seconds: 61,
+  note: null,
   judge_cost: 0.0008,
   claim_set: "evaluation",
   tiny: false,

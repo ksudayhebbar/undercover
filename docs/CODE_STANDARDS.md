@@ -20,9 +20,11 @@ Keep each to its own job:
 - `agent/harness.py`: works one claim from wherever it stands and puts problems right. It is the only way in to the claim agent
 - `agent/dispatcher.py`: hands a run's claims to the harness, with no model
 - `agent/improver.py`: the improver, which works a round and pauses for a handler. Only it uses `agent/improver_api.py`, so the claim agent has no way to the scores or the handlers' decisions
-- `agent/service.py`: starts runs and rounds, and carries a round on after a handler, for the backend
-- `agent/progress.py`: the locks and the saved progress
+- `agent/entrypoint.py`: the agent's AgentCore app, which takes the backend's requests and works on them in the background
+- `agent/ready.py`: gets the agent ready on its first request, since importing it must open nothing, and the only module that reaches AgentCore Identity
+- `agent/hold.py`: the agent's hold on a claim, and its word every minute that work goes on
+- `agent/progress.py`: the saved progress
 
 Write an agent's instructions as goals. The recipe is data the improver follows, so it may be a list of steps.
 
-Each outside service is called from one module: the judge in `backend/judge.py`, and Supabase Auth in `dashboard/src/supabase.ts` for signing in and `backend/auth.py` for checking tokens.
+Each outside service is called from one module: the judge in `backend/judge.py`, the agent in `backend/agent_service.py`, and Supabase Auth in `dashboard/src/supabase.ts` for signing in and `backend/auth.py` for checking tokens.

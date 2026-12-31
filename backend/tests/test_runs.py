@@ -1,4 +1,4 @@
-from backend import agent_service
+from backend.tests import start
 from backend.tests.decisions import record
 
 DECISION = {"decision": "decline", "payout": 0, "reason": "Not covered."}
@@ -6,7 +6,7 @@ NEW = {"agents": 3}
 
 
 def create(client):
-    return client.post("/api/dispatches", json=NEW).json()["run_id"]
+    return start.dispatch(NEW["agents"])
 
 
 def test_no_dispatch_yet(client):
@@ -44,78 +44,19 @@ def test_cost_and_time_belong_to_their_run(client):
 
 
 def test_a_stopped_run_has_no_end(client):
-    create(client)
-    client.post("/api/runs/stop")
+    run_id = create(client)
+    client.post(f"/api/runs/{run_id}/fail", json={"note": "It broke"})
     found = client.get("/api/dispatches/current").json()
     assert (found["status"], found["seconds"]) == ("stopped", None)
+    assert found["note"] == "It broke"
 
 
 def test_unknown_run(client):
     assert client.post("/api/runs/99/finish").status_code == 404
 
 
-def test_asking_for_a_dispatch_passes_the_number_of_agents(client, monkeypatch):
-    asked = []
-    monkeypatch.setattr(agent_service, "ask", lambda *a, **k: asked.append((a, k)))
-    accepted = client.post("/api/agent/dispatch", json={"agents": 7})
-    assert accepted.status_code == 202
+def test_the_number_of_agents_has_limits(client, taken):
     for agents in (0, 26):
         body = {"agents": agents}
         assert client.post("/api/agent/dispatch", json=body).status_code == 422
-    assert asked == [(("start_dispatch",), {"agents": 7})]
-
-
-def test_the_agents_refusal_is_passed_on(client, monkeypatch):
-    def ask(*_, **__):
-        raise agent_service.NotTaken(409, "A run is already going")
-
-    monkeypatch.setattr(agent_service, "ask", ask)
-    refused = client.post("/api/agent/dispatch", json={"agents": 3})
-    assert (refused.status_code, refused.json()["detail"]) == (
-        409,
-        "A run is already going",
-    )
-
-
-def test_the_start_says_when_the_agent_is_not_running(client):
-    refused = client.post("/api/agent/dispatch", json={"agents": 3})
-    assert refused.status_code == 503
-    assert refused.json()["detail"] == "The agent isn't running"
-
-
-def status(client, claim_id):
-    return client.get(f"/api/claims/{claim_id}").json()["claim"]["status"]
-
-
-def test_release_retries_once_then_leaves_for_a_handler(client):
-    client.post("/api/claims/CLM-1001/start")
-    assert client.post("/api/claims/CLM-1001/release").json() == {"status": "waiting"}
-    client.post("/api/claims/CLM-1001/start")
-    released = client.post("/api/claims/CLM-1001/release").json()
-    assert released == {"status": "needs_handler"}
-    assert client.post("/api/claims/CLM-1001/start").status_code == 409
-
-
-def test_release_after_an_approval_leaves_it_for_a_handler(client):
-    client.post("/api/claims/CLM-1001/start")
-    approval = {**DECISION, "decision": "approve", "payout": 420}
-    record(client, "CLM-1001", **approval)
-    assert client.post("/api/claims/CLM-1001/release").json() == {
-        "status": "needs_handler"
-    }
-    paid = client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
-    assert paid.status_code == 409
-
-
-def test_a_decided_claim_cannot_be_released_or_decided_differently(client):
-    client.post("/api/claims/CLM-1005/start")
-    record(client, "CLM-1005", **DECISION)
-    assert client.post("/api/claims/CLM-1005/release").status_code == 409
-    other = {**DECISION, "decision": "refer"}
-    again = record(client, "CLM-1005", **other)
-    assert again.status_code == 409
-    assert status(client, "CLM-1005") == "decided"
-
-
-def test_a_waiting_claim_cannot_be_released(client):
-    assert client.post("/api/claims/CLM-1002/release").status_code == 409
+    assert taken == []

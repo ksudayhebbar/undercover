@@ -1,13 +1,13 @@
-"""Plays rounds of improvement out through the API, in place of the agent's service."""
+"""Plays rounds of improvement out through the API, in place of the agent."""
 
 import pytest
 from sqlalchemy import delete
 
 from backend import db
 from backend.tests.decisions import record
+from backend.tests.start import open_round
 
 ANSWERS = {made["claim_id"]: made for name in db.ANSWER_KEY for made in db.load(name)}
-DANA = {"handler_id": "HND-01"}
 CHANGE = {
     "instructions": "# Working a claim\nCheck the dates first.",
     "model": "openai/gpt-6-luna",
@@ -55,16 +55,16 @@ def evaluate(client, round_id, *each, **every):
 
 def start(client, **numbers):
     """Open a round, with the current version's evaluations played if it needs any."""
-    round_id = client.post("/api/rounds", json=DANA).json()["round_id"]
+    round_id = open_round()
     evaluate(client, round_id, **numbers)
     return round_id
 
 
 def answer(client, round_id, decision="approve", reason=""):
-    """Answer the proposal that is waiting, as the service records it."""
+    """Answer the proposal that is waiting. The agent must be there to take it."""
     number = latest(client)["proposal"]["number"]
-    body = {**DANA, "proposal": number, "decision": decision, "reason": reason}
-    return post(client, round_id, "decision", body)
+    body = {"proposal": number, "decision": decision, "reason": reason}
+    return client.post(f"/api/agent/rounds/{round_id}/decision", json=body)
 
 
 def latest(client):

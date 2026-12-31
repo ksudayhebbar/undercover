@@ -2,6 +2,7 @@ from sqlalchemy import insert, update
 
 from backend import configuration, db
 from backend.configuration import diff
+from backend.tests import start
 
 
 def add_version(version, instructions="Be brief.", verdict="kept", **values):
@@ -48,10 +49,10 @@ def test_the_newest_version_kept_is_the_current_one(client):
 
 def test_a_run_records_the_version_it_uses(client):
     evaluation = {"agents": 5, "claim_set": "held_out", "tiny": True}
-    first = client.post("/api/evaluations", json=evaluation).json()["run_id"]
+    first = start.evaluation(**evaluation)
     add_version(2)
-    client.post("/api/evaluations", json=evaluation)
-    client.post("/api/dispatches", json={"agents": 5})
+    start.evaluation(**evaluation)
+    start.dispatch(5)
     found = client.get("/api/evaluations").json()
     assert [run["version"] for run in found] == [2, 1]
     dispatch = client.get("/api/dispatches/current").json()
@@ -117,7 +118,7 @@ def test_model_name_is_the_only_model_allowed(client, monkeypatch):
 
 def test_an_unfinished_evaluation_scores_nothing(client):
     evaluation = {"agents": 5, "claim_set": "held_out", "tiny": False}
-    client.post("/api/evaluations", json=evaluation)
+    start.evaluation(**evaluation)
     with db.engine().begin() as conn:
         conn.execute(update(db.runs).values(round_id=1))
     assert client.get("/api/configurations").json()[0]["scores"] == {}

@@ -25,17 +25,19 @@ Our goal is to handle claims straight through, as accurately as our handlers do.
 
 ## Working the queue
 
-A handler starts a dispatch from the queue page and chooses how many claim agents work at once, from 1 to 25. It works every claim left in progress and every waiting claim, oldest submitted first, each with a claim agent of its own, and finishes with a summary of our records. Only one dispatch or evaluation runs at a time.
+A handler starts a dispatch from the queue page and chooses how many claim agents work at once, from 1 to 25. It works every claim left in progress, every waiting claim and every claim sent back, oldest submitted first, each with a claim agent of its own, and finishes with a summary of our records. Only one dispatch, evaluation or working round of improvement goes at a time, and a second start is refused with what is going. Work the agent has said nothing about for five minutes counts as stopped, and makes way for the next start.
 
 A claim that hits a rate limit or a timeout waits and carries on from where it got to. If that keeps happening, it stays in progress for the next dispatch. A claim that fails in any other way goes back in the queue and is tried once more in the same dispatch; a claim that fails twice is left for a handler. One bad claim never stops the dispatch, and no claim is ever decided or paid twice.
 
-When a payout needs a handler's sign-off, the agent's work on the claim is done. A handler's sign-off pays the claim at once, whether or not the agent is running, and the payment records who signed off and when. A handler can only sign off for now, not reject.
+When a payout needs a handler's sign-off, the agent pauses on the claim. A senior handler either signs off or sends the decision back with a note. A sign-off pays the claim at once, whether or not the agent is running, and the payment records who signed off and when. The agent then finishes its work on the claim.
+
+A claim sent back is decided again. The agent carries on where it paused, reads the note with its own decision, and makes a new decision with a new calculation, by the same rules. A new payout over the limit waits for a sign-off again. If the agent can't be reached, the next dispatch works the claim. The claim's page keeps every decision that was sent back, with its note, who sent it back and when.
 
 If the agent is stopped partway through a claim, the next dispatch carries it on from where it got to, and that doesn't count as a new attempt.
 
 ## Signing in
 
-Handlers sign in to the dashboard with their email address and password, and every page needs a signed-in handler. There is no sign-up. Every action a handler takes is recorded as theirs. The agent proves who it is with an API key of its own, which never stands in for a handler. The backend refuses anyone else. Only a senior handler, who can sign off payouts over the limit, may sign off a payout, change a setting, start or stop a round of improvement, or approve or reject the improver's proposals. When anyone else looks at one of these, the page says what they can't do and why. Dana Whitfield is our senior handler.
+Handlers sign in to the dashboard with their email address and password, and every page needs a signed-in handler. There is no sign-up. Every action a handler takes is recorded as theirs. The agent proves who it is with an API key of its own, which never stands in for a handler. The backend refuses anyone else. Only a senior handler, who can sign off payouts over the limit, may sign off a payout or send it back, change a setting, start or stop a round of improvement, or approve or reject the improver's proposals. When anyone else looks at one of these, the page says what they can't do and why. Dana Whitfield is our senior handler.
 
 ## Checking the agent's work
 
@@ -53,8 +55,8 @@ The improver can't change the objectives, the noise and tolerance, the spending 
 
 ## What the team needs to see
 
-- The queue, with where each claim stands: waiting, in progress, waiting for sign-off, decided or left for a handler.
-- The latest dispatch: each of its claims and where it stands, its model cost and time, and its summary when it finishes.
+- The queue, with where each claim stands: waiting, in progress, waiting for sign-off, sent back, decided or left for a handler.
+- The latest dispatch: each of its claims and where it stands, its model cost and time, and its summary when it finishes, or why it stopped.
 - The scoreboard: each evaluation, newest first, with how often the agent matched our handlers, what its mistakes cost, how many claims went straight through, the judge's average grade, and its model cost and time. Each opens to its claims, with the handler's decision beside the agent's.
 - Each claim in full, with the whole decision record and its calculation line by line, and the context the agent used, by file, with each file's source.
 - What the agent is doing on a claim while it works, step by step: its tool calls, what it looked up and where that came from, its searches of memory and what it saved, and anything refused, saying when the Gateway refused it.

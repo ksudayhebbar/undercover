@@ -45,16 +45,16 @@ Once you approve, I'll save this as `docs/PLAN_RUNTIME.md`, then build one phase
 
 - The app creates runs and rounds and records reviews, then sends `work_run`, `work_round` or `carry_round_on`. One guarded row makes two starts at once safe on both SQLite and Postgres
 - Work not heard from for five minutes counts as stopped, with its reason on the dashboard. A failure stops only its own run or round
-- [ ] pytest: every case in the brief's step 4, including two starts at once, a start the agent didn't take, and a timeout that changes nothing
-- [ ] Playwright: all end-to-end tests pass, with the agent's stand-in finishing the work it's given
+- [x] pytest: every case in the brief's step 4, including two starts at once, a start the agent didn't take, and a timeout that changes nothing
+- [x] Playwright: all end-to-end tests pass, with the agent's stand-in finishing the work it's given
 
 ## Live checks and docs
 
 - [ ] After the reseed: the open checks in `docs/PLAN_CONTEXT.md`, then a dispatch, with a second start refused on the dashboard
 - [ ] As Dana Whitfield, through the Playwright MCP server: send one claim back and see it decided again, and sign off another
 - [ ] An evaluation of the tiny five, and a report of what the runs spent
-- [ ] SPEC, TECH_STACK with its Deployment section, PROCESS, CODE_STANDARDS and STATUS are up to date
-- [ ] `npm run check` is green with `.env` moved aside
+- [x] SPEC, TECH_STACK with its Deployment section, PROCESS, CODE_STANDARDS and STATUS are up to date
+- [x] `npm run check` is green with `.env` moved aside
 
 ## Risks
 

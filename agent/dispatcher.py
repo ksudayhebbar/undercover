@@ -10,7 +10,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import RetryPolicy, Send
 
 from agent import harness
-from agent.main import call
+from agent.main import call, stopped_runs
 
 RETRY_WAIT = 5.0
 MAX_ATTEMPTS = 4
@@ -53,6 +53,8 @@ def build_dispatcher(
         """Hand a claim to a claim agent. An error leaves the claim where it is for the
         next dispatch, so it never stops this one."""
         claim_id, info = state["claim_id"], runtime.execution_info
+        if state["run_id"] in stopped_runs:
+            return {"results": [f"{claim_id}: left, because the run was stopped"]}
         try:
             # Its own context, or LangGraph would save the claim as part of this graph
             result = Context().run(

@@ -2,11 +2,22 @@
 minute, so a claim has one worker wherever the agent runs, and a hold the agent has gone
 quiet on comes to an end by itself."""
 
+from collections.abc import Iterable
 from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, Update, and_, false, func, not_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Update,
+    and_,
+    false,
+    func,
+    not_,
+    select,
+    update,
+)
 
 from backend import db
 from backend.auth import AGENT
@@ -33,6 +44,13 @@ def held_by(claim_id: str, holder: str) -> Update:
     return update(db.claims).where(
         db.claims.c.claim_id == claim_id, db.claims.c.held_by == holder
     )
+
+
+def let_go_of_runs(conn: Connection, run_ids: Iterable[int]) -> None:
+    """Free the claims that stopped runs were working."""
+    for run_id in run_ids:
+        theirs = db.claims.c.held_by.startswith(f"run-{run_id}-", autoescape=True)
+        conn.execute(update(db.claims).where(theirs).values(held_by=None, held_at=None))
 
 
 @router.post("/api/claims/{claim_id}/take", operation_id="take_claim")

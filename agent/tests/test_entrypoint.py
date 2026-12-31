@@ -2,11 +2,13 @@
 
 import subprocess
 import sys
+import time
 
 import pytest
 
-from agent import claim, entrypoint, main, progress, ready
+from agent import claim, dispatcher, entrypoint, hold, main, progress, ready
 from agent.tests.conftest import decide, factory, work_alone
+from backend.tests import start
 from backend.tests.sign_in import API_KEY
 
 QUIETLY = """
@@ -87,8 +89,7 @@ def test_off_runtime_a_request_needs_the_key(agent, sent):
     assert agent.send({"operation": "health"}, headers).is_success
 
 
-def test_on_runtime_no_key_is_asked_for(agent, identity, monkeypatch):
-    monkeypatch.setattr(main, "stopped_rounds", set())
+def test_on_runtime_no_key_is_asked_for(agent, identity):
     asked = agent.send({"operation": "stop_round", "round_id": 1}, {})
     assert asked.json() == {"accepted": True}
 
@@ -127,9 +128,13 @@ def test_the_ping_is_busy_while_work_goes_on(agent, monkeypatch, breaks):
 # The work itself
 
 
-def test_a_dispatch_works_every_claim(api, agent, monkeypatch):
+def dispatch(api, agents=3):
+    return api.post("/api/agent/dispatch", json={"agents": agents})
+
+
+def test_a_dispatch_works_every_claim(api, reached, monkeypatch):
     monkeypatch.setenv("MODEL_NAME", "stub")
-    assert agent.ask("start_dispatch", agents=25) == {"accepted": True}
+    assert dispatch(api, 25).json() == {"run_id": 1}
     found = api.get("/api/dispatches/current").json()
     assert (found["status"], found["agents"]) == ("finished", 25)
     assert (found["model"], found["effort"]) == ("stub", "default")
@@ -137,22 +142,61 @@ def test_a_dispatch_works_every_claim(api, agent, monkeypatch):
     assert found["summary"]["approved"] == 26
 
 
-def test_a_second_start_is_refused_while_a_run_is_going(api, agent):
-    entrypoint.RUN.take("An evaluation is running")
-    refused = agent.ask("start_dispatch", agents=3)
-    entrypoint.RUN.release()
-    assert refused["refused"].startswith("An evaluation is running")
-    assert api.get("/api/dispatches/current").json() is None
+def test_an_evaluation_is_worked_by_its_id(api, reached):
+    body = {"claim_set": "evaluation", "tiny": True, "agents": 5}
+    assert api.post("/api/agent/evaluation", json=body).is_success
+    (found,) = api.get("/api/evaluations").json()
+    assert (found["status"], found["tiny"]) == ("finished", True)
 
 
-def test_a_run_that_breaks_is_marked_stopped(api, agent, monkeypatch):
+def test_work_that_is_over_is_refused(api, agent):
+    run_id = start.dispatch()
+    api.post(f"/api/runs/{run_id}/finish")
+    refused = agent.ask("work_run", run_id=run_id)
+    assert refused == {"refused": f"Run {run_id} is finished"}
+    round_id = start.open_round()
+    api.post(f"/api/rounds/{round_id}/stop")
+    assert "refused" in agent.ask("work_round", round_id=round_id)
+    assert "refused" in agent.ask("work_round", round_id=99)
+
+
+def test_a_run_that_breaks_stops_only_itself(api, reached, monkeypatch):
     def broken(*_):
         raise RuntimeError("broken")
 
-    monkeypatch.setattr(entrypoint, "work_run", broken)
-    agent.ask("start_dispatch", agents=3)
-    assert api.get("/api/dispatches/current").json()["status"] == "stopped"
-    assert not entrypoint.RUN.lock.locked()
+    monkeypatch.setattr(entrypoint.dispatcher, "work_run", broken)
+    other = start.evaluation()
+    run_id = start.dispatch()
+    assert reached.ask("work_run", run_id=run_id) == {"accepted": True}
+    found = api.get("/api/dispatches/current").json()
+    assert (found["status"], found["note"]) == ("stopped", "RuntimeError('broken')")
+    assert api.get(f"/api/evaluations/{other}").json()["status"] == "running"
+
+
+def test_getting_ready_stops_nothing(api, agent):
+    start.dispatch()
+    agent.ask("health")
+    assert api.get("/api/dispatches/current").json()["status"] == "running"
+
+
+def test_a_run_we_learn_was_stopped_starts_no_more_claims(api, reached, monkeypatch):
+    monkeypatch.setattr(hold, "EVERY", 0.01)
+    list_claims = dispatcher.list_claims
+
+    def stopped_meanwhile(state):
+        run_id = state["run_id"]
+        api.post(f"/api/runs/{run_id}/fail", json={"note": "Stopped"})
+        for _ in range(500):
+            if run_id in dispatcher.stopped_runs:
+                break
+            time.sleep(0.01)
+        return list_claims(state)
+
+    monkeypatch.setattr(dispatcher, "list_claims", stopped_meanwhile)
+    dispatch(api)
+    found = api.get("/api/dispatches/current").json()
+    assert (found["status"], found["note"]) == ("stopped", "Stopped")
+    assert {claim["status"] for claim in found["claims"]} == {"waiting"}
 
 
 def test_a_signed_off_claim_is_resumed_beside_a_run(api, agent, saver):
@@ -160,9 +204,8 @@ def test_a_signed_off_claim_is_resumed_beside_a_run(api, agent, saver):
     early = agent.ask("resume_claim", claim_id="CLM-1003")
     assert "CLM-1003 isn't paused" in early["refused"]
     api.post("/api/claims/CLM-1003/sign-off")
-    entrypoint.RUN.take("A dispatch is running")
+    start.dispatch()
     assert agent.ask("resume_claim", claim_id="CLM-1003") == {"accepted": True}
-    entrypoint.RUN.release()
     (thread_id,) = saver.storage
     assert not claim.is_paused(thread_id, saver)
     for claim_id in ("CLM-1003", "CLM-9999"):

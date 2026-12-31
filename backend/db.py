@@ -4,6 +4,7 @@ the business data in data/, and the plans and documents in context/."""
 import json
 import os
 from collections.abc import AsyncGenerator, Generator
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -237,6 +238,7 @@ rounds = Table(
     Column("improver_cost", Float, nullable=False, default=0.0),
     Column("note", Text),
     Column("started_by", Text, nullable=False),
+    created("heard_at"),
     created("started_at"),
     Column("finished_at", UtcTime),
 )
@@ -245,6 +247,8 @@ round_decisions = Table(
     metadata,
     Column("id", Integer, primary_key=True),
     Column("round_id", Integer, nullable=False),
+    # The proposal's
+    Column("number", Integer, nullable=False),
     Column("kind", Text, nullable=False),
     Column("decision", Text, nullable=False),
     # The improver's reason for the proposal, and the handler's for the answer
@@ -283,8 +287,19 @@ runs = Table(
     Column("round_id", Integer),
     Column("claim_set", Text),
     Column("tiny", Boolean),
+    # Why it stopped, and when the agent last said it was working on it
+    Column("note", Text),
+    created("heard_at"),
     created("started_at"),
     Column("finished_at", UtcTime),
+)
+# One row, which a request changes before it checks that nothing else is going, so two
+# at once take turns
+turn = Table(
+    "turn",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("taken", Integer, nullable=False),
 )
 run_claims = Table(
     "run_claims",
@@ -339,6 +354,12 @@ def engine_for(database: str, on_lambda: bool) -> Engine:
 
 def engine() -> Engine:
     return engine_for(url(), "AWS_LAMBDA_FUNCTION_NAME" in os.environ)
+
+
+def transaction() -> AbstractContextManager[Connection]:
+    """Return a transaction of its own, committed when its block ends, for a request
+    that has to commit before it calls the agent."""
+    return engine().begin()
 
 
 async def slot(request: Request) -> AsyncGenerator[None]:
@@ -417,6 +438,7 @@ def seed(conn: Connection) -> None:
         [{"kind": kind, "id": id_, "data": data} for kind, id_, data in found],
     )
     conn.execute(insert(documents), [read_document(name) for name in DOCUMENTS])
+    conn.execute(insert(turn).values(id=1, taken=0))
     seed_answer_key(conn)
     seed_improvement(conn)
 

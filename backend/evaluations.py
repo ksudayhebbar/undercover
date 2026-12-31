@@ -9,10 +9,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import ColumnElement, Connection, func, insert, select, update
 
-from backend import agent_service, configuration, db, judge, scoring
+from backend import configuration, db, judge, scoring
 from backend.auth import AGENT, HANDLER, Handler
 from backend.db import Db
-from backend.runs import Agents, add_run, claims_of, find_run, totals
+from backend.going import make_way
+from backend.runs import Agents, add_run, claims_of, find_run, start_run, totals
 
 router = APIRouter()
 
@@ -181,17 +182,14 @@ def version_scores(conn: Connection) -> dict[int, dict[str, dict[str, Any]]]:
 @router.post(
     "/api/agent/evaluation", operation_id="ask_for_evaluation", status_code=202
 )
-def ask_for_evaluation(request: EvaluationRequest, _: Handler) -> dict[str, str]:
-    """Ask the agent's service to start an evaluation, with N claim agents at once."""
-    agent_service.ask("start_evaluation", **request.model_dump())
-    return {"status": "accepted"}
-
-
-@router.post("/api/evaluations", operation_id="create_evaluation", dependencies=AGENT)
-def create_evaluation(new: EvaluationRequest, conn: Db) -> dict[str, int]:
-    """Create an evaluation of the current version."""
-    run_id = add_evaluation(conn, configuration.current(conn), **new.model_dump())
-    return {"run_id": run_id}
+def ask_for_evaluation(request: EvaluationRequest, _: Handler) -> dict[str, int]:
+    """Start an evaluation of the current version, with N claim agents at once, unless
+    something is going."""
+    with db.transaction() as conn:
+        make_way(conn)
+        version = configuration.current(conn)
+        run_id = add_evaluation(conn, version, **request.model_dump())
+    return start_run(run_id)
 
 
 def add_evaluation(

@@ -45,7 +45,7 @@ class RoundStopped(Exception):
     """A handler stopped the round this work was for."""
 
 
-# The rounds this service was told to stop
+# The rounds that were stopped while we worked them
 stopped_rounds: set[int] = set()
 
 
@@ -55,6 +55,10 @@ class ClaimLost(Exception):
 
 # The claims we held and lost
 lost_claims: set[str] = set()
+
+
+# The runs that were stopped while we worked them
+stopped_runs: set[int] = set()
 
 
 def check_round(round_id: int | None) -> None:

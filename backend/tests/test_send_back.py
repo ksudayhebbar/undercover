@@ -5,6 +5,7 @@ from threading import Barrier, Thread
 import pytest
 
 from backend import agent_service
+from backend.tests import start
 from backend.tests.decisions import record
 from backend.tests.sign_in import AGENT, signed_in
 
@@ -67,7 +68,7 @@ def test_a_send_back_needs_a_claim_waiting_for_a_sign_off(client):
 
 def test_a_copy_is_never_sent_back(client):
     new = {"claim_set": "evaluation", "tiny": True, "agents": 1}
-    run_id = client.post("/api/evaluations", json=new).json()["run_id"]
+    run_id = start.evaluation(**new)
     copy = client.get(f"/api/runs/{run_id}/claims").json()[0]
     client.post(f"/api/claims/{copy}/start")
     record(client, copy, payout=3750)

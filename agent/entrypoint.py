@@ -5,16 +5,16 @@ import os
 import secrets
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from threading import Lock, Thread
-from typing import Annotated, Any, Literal
+from threading import Thread
+from typing import Any
 
 from bedrock_agentcore.runtime import BedrockAgentCoreApp, RequestContext
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 
-from agent import harness, improver, improver_api, tracing
-from agent.dispatcher import work_run
+from agent import dispatcher, harness, improver, improver_api, tracing
+from agent.hold import Beat
 from agent.main import (
     BackendError,
     call,
@@ -22,14 +22,11 @@ from agent.main import (
     describe,
     improver_model,
     stopped_rounds,
+    stopped_runs,
 )
 from agent.ready import get_ready, on_runtime
 
 ACCEPTED = {"accepted": True}
-
-
-class CannotStart(Exception):
-    """The agent can't take the work it was asked for."""
 
 
 @asynccontextmanager
@@ -44,52 +41,20 @@ async def stop_at_once(_: Starlette) -> AsyncGenerator[None]:
 app = BedrockAgentCoreApp(lifespan=stop_at_once)
 
 
-class OneAtATime:
-    """Lets one dispatch, evaluation or stretch of the improver's work go at a time,
-    and says what is going when it refuses another."""
-
-    def __init__(self) -> None:
-        self.lock = Lock()
-        self.going = ""
-
-    def take(self, what: str) -> None:
-        if not self.lock.acquire(blocking=False):
-            raise CannotStart(f"{self.going}. Try again when it's done")
-        self.going = what
-
-    def release(self) -> None:
-        self.lock.release()
-
-
-RUN = OneAtATime()
-
-
 class Nothing(BaseModel):
     pass
 
 
-class DispatchRequest(BaseModel):
-    agents: Annotated[int, Field(ge=1, le=25)]
-
-
-class EvaluationRequest(DispatchRequest):
-    claim_set: Literal["evaluation", "held_out"]
-    tiny: bool
-
-
-class RoundRequest(BaseModel):
-    handler_id: str
-
-
-class HandlersAnswer(RoundRequest):
-    round_id: int
-    proposal: int
-    decision: Literal["approve", "reject"]
-    reason: str
+class RunId(BaseModel):
+    run_id: int
 
 
 class RoundId(BaseModel):
     round_id: int
+
+
+class ProposalId(RoundId):
+    proposal_id: int
 
 
 class ClaimId(BaseModel):
@@ -122,74 +87,59 @@ def health(_: Nothing) -> dict[str, bool]:
     return {"healthy": True}
 
 
-def start_run(what: str, create: str, request: DispatchRequest) -> dict[str, bool]:
-    """Create a run through the backend and work it, unless something is going."""
-    RUN.take(f"{what} is running")
+def why(error: Exception) -> str:
+    """Return the reason to record for work that broke."""
+    return error.detail if isinstance(error, BackendError) else repr(error)
+
+
+def work_run(request: RunId) -> dict[str, bool]:
+    """Work a dispatch or an evaluation the backend has made."""
+    run_id = request.run_id
+    working = f"/api/runs/{run_id}/working"
+    # Refused when the run isn't going
+    agents = call("POST", working)["agents"]
 
     def work() -> None:
         try:
-            run_id = call("POST", create, request.model_dump())["run_id"]
-            work_run(run_id, request.agents, claim_model)
-        except Exception:
-            call("POST", "/api/runs/stop")
+            with Beat(working, {}, lambda _: stopped_runs.add(run_id)):
+                dispatcher.work_run(run_id, agents, claim_model)
+        except Exception as error:
+            call("POST", f"/api/runs/{run_id}/fail", {"note": why(error)})
             raise
-        finally:
-            RUN.release()
 
-    start(what, work)
+    start(f"Run {run_id}", work)
     return ACCEPTED
 
 
-def start_dispatch(request: DispatchRequest) -> dict[str, bool]:
-    """Start a dispatch, with up to N claim agents at once."""
-    return start_run("A dispatch", "/api/dispatches", request)
+def improve(round_id: int, answer: dict[str, str] | None) -> dict[str, bool]:
+    """Work a round until it needs a handler or is done. One that breaks is stopped."""
+    improver_api.report(round_id)
 
+    def work() -> None:
+        working = f"/api/rounds/{round_id}/working"
+        try:
+            with Beat(working, {}, lambda _: stopped_rounds.add(round_id)):
+                improver.work(round_id, improver_model(), claim_model, answer)
+        except Exception as error:
+            if round_id not in stopped_rounds:
+                improver_api.fail(round_id, why(error))
+            raise
 
-def start_evaluation(request: EvaluationRequest) -> dict[str, bool]:
-    """Start an evaluation, with up to N claim agents at once."""
-    return start_run("An evaluation", "/api/evaluations", request)
-
-
-def work_round(round_id: int, answer: dict[str, str] | None) -> None:
-    """Work a round until it needs a handler. One that breaks is stopped."""
-    try:
-        improver.work(round_id, improver_model(), claim_model, answer)
-    except Exception as error:
-        if round_id not in stopped_rounds:
-            note = error.detail if isinstance(error, BackendError) else repr(error)
-            improver_api.fail(round_id, note)
-        raise
-    finally:
-        RUN.release()
-
-
-def start_round(request: RoundRequest) -> dict[str, bool]:
-    """Open a round of improvement and work it."""
-    RUN.take("A round of improvement is starting")
-    try:
-        round_id = improver_api.create_round(request.handler_id)
-    except BaseException:
-        RUN.release()
-        raise
-    RUN.going = f"Round {round_id} is working"
-    start(f"Round {round_id}", lambda: work_round(round_id, None))
+    start(f"Round {round_id}", work)
     return ACCEPTED
 
 
-def answer(request: HandlersAnswer) -> dict[str, bool]:
-    """Record a handler's answer to a proposal, then carry the round on with it."""
-    round_id = request.round_id
-    RUN.take(f"Round {round_id} is working")
-    try:
-        body = request.model_dump(exclude={"round_id"})
-        improver_api.record_answer(round_id, body)
-    except BaseException:
-        RUN.release()
-        raise
-    approved = request.decision == "approve"
-    decision = {"type": "approve"} if approved else improver.reject(request.reason)
-    start(f"Round {round_id}", lambda: work_round(round_id, decision))
-    return ACCEPTED
+def work_round(request: RoundId) -> dict[str, bool]:
+    """Work a round of improvement from its start."""
+    return improve(request.round_id, None)
+
+
+def carry_round_on(request: ProposalId) -> dict[str, bool]:
+    """Carry a round on with its handler's answer to a proposal."""
+    answer = improver_api.get_answer(request.round_id, request.proposal_id)
+    approved = answer["decision"] == "approve"
+    decision = {"type": "approve"} if approved else improver.reject(answer["reason"])
+    return improve(request.round_id, decision)
 
 
 def stop_round(request: RoundId) -> dict[str, bool]:
@@ -208,10 +158,9 @@ def resume_claim(request: ClaimId) -> dict[str, bool]:
 Operation = tuple[type[BaseModel], Callable[[Any], dict[str, bool]]]
 OPERATIONS: dict[str, Operation] = {
     "health": (Nothing, health),
-    "start_dispatch": (DispatchRequest, start_dispatch),
-    "start_evaluation": (EvaluationRequest, start_evaluation),
-    "start_round": (RoundRequest, start_round),
-    "answer": (HandlersAnswer, answer),
+    "work_run": (RunId, work_run),
+    "work_round": (RoundId, work_round),
+    "carry_round_on": (ProposalId, carry_round_on),
     "stop_round": (RoundId, stop_round),
     "resume_claim": (ClaimId, resume_claim),
 }
@@ -253,7 +202,7 @@ def invoke(payload: Any, context: RequestContext) -> dict[str, Any]:
     get_ready()
     try:
         return operation(request)
-    except (CannotStart, harness.CannotResume) as refusal:
+    except harness.CannotResume as refusal:
         return {"refused": str(refusal)}
     except BackendError as refusal:
         return {"refused": refusal.detail}

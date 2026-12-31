@@ -2,7 +2,8 @@ import json
 
 import pytest
 
-from backend import agent_service, db
+from backend import db
+from backend.tests import start
 from backend.tests.decisions import record
 
 NEW = {"agents": 5}
@@ -16,7 +17,7 @@ APPROVAL = {
 
 def create(client, claim_set="evaluation", tiny=False):
     body = {**NEW, "claim_set": claim_set, "tiny": tiny}
-    return client.post("/api/evaluations", json=body).json()["run_id"]
+    return start.evaluation(**body)
 
 
 def claim_ids(client, run_id):
@@ -43,7 +44,7 @@ def test_an_evaluation_works_its_own_copies(client, claim_set, tiny, count):
 def test_a_dispatch_never_picks_up_a_copy(client):
     copy = claim_ids(client, create(client))[0]
     client.post(f"/api/claims/{copy}/start")
-    run_id = client.post("/api/dispatches", json=NEW).json()["run_id"]
+    run_id = start.dispatch(NEW["agents"])
     found = claim_ids(client, run_id)
     assert len(found) == 26
     assert all(claim_id.startswith("CLM-") for claim_id in found)
@@ -114,24 +115,16 @@ def test_the_scoreboard(client):
 
 
 def test_a_stopped_evaluation_shows_as_stopped(client):
-    create(client)
-    client.post("/api/runs/stop")
+    run_id = create(client)
+    client.post(f"/api/runs/{run_id}/fail", json={"note": "It broke"})
     (found,) = client.get("/api/evaluations").json()
     assert (found["status"], found["measures"]) == ("stopped", None)
-
-
-def test_asking_for_an_evaluation(client, monkeypatch):
-    asked = []
-    monkeypatch.setattr(agent_service, "ask", lambda *a, **k: asked.append((a, k)))
-    body = {"claim_set": "held_out", "tiny": True, "agents": 5}
-    assert client.post("/api/agent/evaluation", json=body).status_code == 202
-    assert asked == [(("start_evaluation",), body)]
 
 
 @pytest.mark.parametrize("claim_set", ["evaluation", "held_out"])
 def test_the_security_claim_is_in_neither_set(client, claim_set):
     body = {"claim_set": claim_set, "tiny": False, "agents": 5}
-    run_id = client.post("/api/evaluations", json=body).json()["run_id"]
+    run_id = start.evaluation(**body)
     listed = client.get(f"/api/runs/{run_id}/claims").json()
     assert len(listed) == 25
     assert not [claim_id for claim_id in listed if claim_id.endswith("-1901")]

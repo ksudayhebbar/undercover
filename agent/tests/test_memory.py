@@ -24,6 +24,7 @@ from agent.tests.conftest import (
 )
 from agent.tools import make_tools
 from backend import db
+from backend.tests import start
 
 OWN = "/customers/CUS-3005/claims/CLM-1006/"
 FACTS = "/customers/CUS-3005/facts/"
@@ -131,7 +132,7 @@ def test_nothing_is_saved_without_a_decision(api, store):
 
 def test_an_evaluation_neither_saves_nor_searches(api, store):
     new = {"agents": 5, "claim_set": "evaluation", "tiny": True}
-    run_id = api.post("/api/evaluations", json=new).json()["run_id"]
+    run_id = start.evaluation(**new)
     (first, *_) = api.get(f"/api/runs/{run_id}/claims").json()
     dispatcher.work_run(run_id, 5, swarm())
     assert api.get(f"/api/claims/{first}").json()["decision"]

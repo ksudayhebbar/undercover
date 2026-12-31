@@ -17,6 +17,7 @@ from agent.tests.conftest import (
     work_alone,
 )
 from agent.tests.test_memory import StandInMemory
+from backend.tests import start
 
 NOTE = "The airline already paid $350. Please take it off."
 CLAIM = "/api/claims/CLM-1003"
@@ -97,7 +98,7 @@ def test_the_agent_has_all_its_model_calls_again(paused, monkeypatch):
 
 def test_the_next_dispatch_works_a_send_back_nobody_received(paused):
     send_back(paused)
-    run_id = paused.post("/api/dispatches", json={"agents": 3}).json()["run_id"]
+    run_id = start.dispatch(3)
     assert "CLM-1003" in paused.get(f"/api/runs/{run_id}/claims").json()
     models = swarm(n1003=[None] * 4 + script_for("CLM-1003", "decline", 0.0))
     dispatcher.work_run(run_id, 3, models)
@@ -111,7 +112,7 @@ def test_a_dispatch_leaves_a_claim_being_resumed_alone(paused):
     work = harness.resume(
         "CLM-1003", factory(replies(*script_for("CLM-1003", "refer", 0.0)))
     )
-    run_id = paused.post("/api/dispatches", json={"agents": 3}).json()["run_id"]
+    run_id = start.dispatch(3)
     assert "CLM-1003" not in paused.get(f"/api/runs/{run_id}/claims").json()
     assert harness.work_claim("CLM-1003", run_id, factory()).endswith("being worked")
     assert work() == "CLM-1003: refer $0.00, decided"

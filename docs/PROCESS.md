@@ -1,15 +1,15 @@
 # Process
 
-`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend, the agent's service, the context layer and the dashboard, with the settings in `.env`. `npm run seed` starts the database again from `data/` and `context/`.
+`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend, the agent, the context layer and the dashboard, with the settings in `.env`. `npm run seed` starts the database again from `data/` and `context/`.
 
 `npm run check` runs every check:
 
 - Python: ruff (lint and format), pyright, and pytest with 80% coverage
-- The backend's import with only the `server` dependency group and the context layer's with only the `context` group, each in a temporary environment
+- The backend's import with only the `server` dependency group, the context layer's with only the `context` group and the agent's with only the `runtime` group, each in a temporary environment
 - TypeScript: ESLint, Prettier, tsc, and vitest with 80% coverage
 - Playwright end-to-end tests
 
-The checks run on SQLite and need no `.env`. They need no network, once uv has both groups' packages in its cache.
+The checks run on SQLite and need no `.env`. They need no network, once uv has the groups' packages in its cache.
 
 The pre-commit hook runs the format, lint, type and unit test checks on every commit.
 
@@ -34,7 +34,7 @@ When the last phase is done, run `npm run check` and report the results.
 
 ## Rules
 
-- Add tests with each change. Tests never call a model; use a stub model. They never reach the judge, Supabase, Langfuse, AWS, the Gateway or the agent's real service either: the end-to-end tests have stand-ins in `e2e/` for the agent's service, Supabase Auth and the judge.
+- Add tests with each change. Tests never call a model; use a stub model. They never reach the judge, Supabase, Langfuse, AWS, the Gateway or the real agent either: the end-to-end tests have stand-ins in `e2e/` for the agent, Supabase Auth and the judge.
 - Outside a plan, commit each change once you have checked it.
 - Run `npm run check` before you hand work over.
 - Never use `git commit --no-verify`.

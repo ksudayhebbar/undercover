@@ -10,10 +10,11 @@ from sqlalchemy import select
 
 from agent import claim, entrypoint, improver, main, ready
 from agent.tests.conftest import USAGE, StubModel, call, swarm
-from backend import agent_service, db
+from backend import db
 from backend.tests.rounds import CHANGE, current, latest, small_sets
 
 __all__ = ["small_sets"]
+pytestmark = pytest.mark.usefixtures("small_sets")
 
 RECIPE = {"recipe": "1. Look for causes, not cases.", "reason": "Rules overfit."}
 DONE = AIMessage("Done.", response_metadata={"token_usage": USAGE})
@@ -22,21 +23,6 @@ DONE = AIMessage("Done.", response_metadata={"token_usage": USAGE})
 @pytest.fixture
 def client(api):
     return api
-
-
-@pytest.fixture
-def reached(agent, small_sets, monkeypatch):
-    """The agent, reached by the backend as it is in the product."""
-    monkeypatch.setattr(entrypoint, "claim_model", swarm())
-    for module in (entrypoint, main):
-        monkeypatch.setattr(module, "stopped_rounds", set())
-    main.stopped_rounds = entrypoint.stopped_rounds
-
-    def post(_, json, headers, timeout):
-        return agent.send(json, headers)
-
-    monkeypatch.setattr(agent_service.httpx, "post", post)
-    return agent
 
 
 @pytest.fixture
@@ -89,8 +75,6 @@ def test_a_whole_round(api, reached, script, saver):
     ]
     assert "evaluation_set" in json.loads(told(model))
     assert "add a rule to the instructions" in model.seen[0][0].text
-    # While it waits, other work can go on
-    assert not entrypoint.RUN.lock.locked()
     assert current(api) == 1
 
     answer(api)
@@ -147,30 +131,6 @@ def test_two_proposals_in_one_reply_are_sent_back(api, reached, script):
     assert latest(api)["stage"] == "finished"
 
 
-def test_an_approval_waits_while_a_dispatch_runs(api, reached, script):
-    script(call("propose_change", **CHANGE), DONE)
-    api.post("/api/agent/round")
-    entrypoint.RUN.take("A dispatch is running")
-    refused = answer(api)
-    entrypoint.RUN.release()
-    assert refused.status_code == 409
-    assert refused.json()["detail"].startswith("A dispatch is running")
-    found = latest(api)
-    assert (found["stage"], found["decisions"]) == ("change_waiting", [])
-
-
-def test_a_refused_answer_lets_the_next_work_start(api, reached, script):
-    script(call("propose_change", **CHANGE), DONE)
-    api.post("/api/agent/round")
-    assert answer(api, "reject", " ").status_code == 409
-    second = api.post("/api/agent/round")
-    assert (second.status_code, second.json()["detail"]) == (
-        409,
-        "Round 1 is still open",
-    )
-    assert not entrypoint.RUN.lock.locked()
-
-
 def test_a_round_that_cannot_afford_its_first_evaluations_stops(api, reached, script):
     script(DONE)
     api.put("/api/settings/spending_limit", json={"value": 0})
@@ -224,7 +184,6 @@ def test_a_stopped_round_starts_no_more_claims_or_model_calls(api, reached, scri
         last = found["evaluations"][-1]["run_id"]
         worked = conn.execute(select(db.work).where(db.work.c.run_id == last)).all()
     assert worked == []
-    assert not entrypoint.RUN.lock.locked()
 
 
 def test_a_waiting_round_survives_a_restart(api, reached, script, monkeypatch):
@@ -242,7 +201,6 @@ def test_a_round_that_breaks_is_stopped(api, reached, script):
     script()
     api.post("/api/agent/round")
     assert latest(api)["stage"] == "stopped"
-    assert not entrypoint.RUN.lock.locked()
 
 
 def test_the_improvers_calls_are_limited(api, reached, script, monkeypatch):

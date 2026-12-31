@@ -5,9 +5,14 @@ from typing import Any
 from agent.main import call
 
 
-def create_round(handler_id: str) -> int:
-    """Open a round and return its id."""
-    return call("POST", "/api/rounds", {"handler_id": handler_id})["round_id"]
+def report(round_id: int) -> None:
+    """Say that we are working on a round. Raises once it is over."""
+    call("POST", f"/api/rounds/{round_id}/working")
+
+
+def get_answer(round_id: int, proposal_id: int) -> dict[str, str]:
+    """Return a handler's decision on a proposal, with their reason."""
+    return call("GET", f"/api/rounds/{round_id}/answers/{proposal_id}")
 
 
 def get_round(round_id: int) -> dict[str, Any]:
@@ -28,11 +33,6 @@ def results(round_id: int) -> dict[str, Any]:
 def propose(round_id: int, kind: str, proposal: dict[str, Any]) -> None:
     """Leave a change or a recipe waiting for a handler."""
     call("POST", f"/api/rounds/{round_id}/{kind}", proposal)
-
-
-def record_answer(round_id: int, answer: dict[str, Any]) -> None:
-    """Record a handler's answer to the waiting proposal."""
-    call("POST", f"/api/rounds/{round_id}/decision", answer)
 
 
 def settle(round_id: int) -> dict[str, Any]:

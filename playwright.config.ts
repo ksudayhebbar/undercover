@@ -10,6 +10,8 @@ export default defineConfig({
   testDir: "e2e",
   outputDir: "e2e/test-results",
   reporter: "list",
+  // The app keeps one run or round going at a time, so the tests take turns
+  workers: 1,
   use: { baseURL: "http://localhost:5180" },
   webServer: [
     {

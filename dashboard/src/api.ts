@@ -212,6 +212,8 @@ export interface Run {
   started_at: string;
   cost: number;
   seconds: number | null;
+  /** Why it stopped */
+  note: string | null;
 }
 
 export interface RunClaim {

@@ -9,7 +9,7 @@ import {
   type ScoredClaim,
 } from "./api";
 import { PageHeader } from "./PageHeader";
-import { RunFacts } from "./RunPanel";
+import { RunFacts, WhyStopped } from "./RunPanel";
 import { RunBadge, StatusBadge } from "./StatusBadge";
 import { usePolling } from "./usePolling";
 
@@ -136,6 +136,7 @@ export function EvaluationView({ runId }: Readonly<{ runId: string }>) {
         agent's.
       </PageHeader>
       <section className="panel">
+        <WhyStopped run={data} />
         <RunFacts run={data} />
         <p className="muted">
           Judge cost <span className="mono">{modelCost(data.judge_cost)}</span>,

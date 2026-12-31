@@ -9,11 +9,12 @@ from sqlalchemy import select, update
 from agent import dispatcher, harness, hold
 from agent.tests.conftest import ClaimModel, StoppingModel, factory, script_for, swarm
 from backend import db
+from backend.tests import start
 
 
 def dispatch(api, agents, make_model):
     """Create a dispatch, work it and return it."""
-    run_id = api.post("/api/dispatches", json={"agents": agents}).json()["run_id"]
+    run_id = start.dispatch(agents)
     dispatcher.work_run(run_id, agents, make_model)
     found = api.get("/api/dispatches/current").json()
     return {**found, "by_id": {c["claim_id"]: c for c in found["claims"]}}
@@ -160,7 +161,7 @@ def test_the_summary_comes_from_the_records(api):
 
 @pytest.mark.usefixtures("short_queue")
 def test_a_claim_taken_as_a_dispatch_starts_is_skipped(api):
-    run_id = api.post("/api/dispatches", json={"agents": 5}).json()["run_id"]
+    run_id = start.dispatch(5)
     hold.take("CLM-1001", None)
     dispatcher.work_run(run_id, 5, swarm())
     current = api.get("/api/dispatches/current").json()
@@ -172,7 +173,7 @@ def test_a_claim_taken_as_a_dispatch_starts_is_skipped(api):
 def test_an_evaluation_leaves_the_queue_as_it_was(api, saver):
     before = api.get("/api/claims").json()
     new = {"agents": 5, "claim_set": "evaluation", "tiny": True}
-    run_id = api.post("/api/evaluations", json=new).json()["run_id"]
+    run_id = start.evaluation(**new)
     ids = api.get(f"/api/runs/{run_id}/claims").json()
     held = script_for(ids[0], payout=3750.0)
     dispatcher.work_run(

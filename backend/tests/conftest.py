@@ -3,6 +3,7 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
+from backend import agent_service
 from backend.main import app
 from backend.tests.sign_in import AGENT, signed_in, trust
 from backend.tests.stub_judge import stub_judge
@@ -22,3 +23,15 @@ def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
     monkeypatch.delenv("MODEL_NAME", raising=False)
     with TestClient(app, headers={**signed_in(), **AGENT}) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def taken(monkeypatch) -> list[dict]:
+    """An agent that takes everything it is asked for, and what that was."""
+    asked = []
+    monkeypatch.setattr(
+        agent_service,
+        "ask",
+        lambda operation, **inputs: asked.append({"operation": operation, **inputs}),
+    )
+    return asked

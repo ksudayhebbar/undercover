@@ -1,9 +1,9 @@
 import { expect, type APIRequestContext } from "@playwright/test";
+import { asked } from "./asked";
 import { decide } from "./decide";
 import { signIn } from "./sign-in";
 import { test } from "./test";
 
-const DANA = { handler_id: "HND-01" };
 const DECISION = {
   decision: "decline",
   payout: 0,
@@ -40,17 +40,8 @@ test("a senior handler approves the improver's change", async ({
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Start a round" }).click();
   await expect(dialog).toBeHidden();
-  await expect(async () => {
-    const calls = await request.get("http://127.0.0.1:8003");
-    expect(await calls.json()).toContainEqual({
-      operation: "start_round",
-      handler_id: "HND-01",
-    });
-  }).toPass();
-
-  // The test plays the agent's service from here
-  const opened = await request.post("/api/rounds", { data: DANA });
-  const { round_id: id } = (await opened.json()) as { round_id: number };
+  // The test plays the agent from here
+  const { round_id: id } = await asked(request, "work_round");
   const round = `/api/rounds/${String(id)}`;
   await evaluate(request, round);
   await request.post(`${round}/change`, {
@@ -65,14 +56,7 @@ test("a senior handler approves the improver's change", async ({
   await expect(page.getByText("Check the dates first.")).toBeVisible();
   await page.getByRole("button", { name: "Approve" }).click();
   await dialog.getByRole("button", { name: "Approve" }).click();
-  let answer: { operation: string } | undefined;
-  await expect(async () => {
-    const calls = await request.get("http://127.0.0.1:8003");
-    const found = (await calls.json()) as { operation: string }[];
-    answer = found.find((payload) => payload.operation === "answer");
-    expect(answer).toBeDefined();
-  }).toPass();
-  await request.post(`${round}/decision`, { data: answer });
+  await asked(request, "carry_round_on");
   await evaluate(request, round);
   await request.post(`${round}/verdict`);
   await expect(page.getByText(/Version 2 was rolled back/)).toBeVisible();

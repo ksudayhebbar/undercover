@@ -13,7 +13,7 @@ from agent import check, claim, dispatcher, entrypoint, main, progress, ready
 from agent.harness import work_claim
 from agent.main import Job
 from agent.tests.gateway import serve
-from backend import db
+from backend import agent_service, db
 from backend.main import app
 from backend.tests.sign_in import AGENT, API_KEY, signed_in, trust
 from backend.tests.stub_judge import stub_judge
@@ -81,11 +81,27 @@ class Agent:
 
 @pytest.fixture
 def agent(api, monkeypatch) -> Agent:
+    stopped_rounds, stopped_runs = set(), set()
     monkeypatch.setattr(entrypoint, "claim_model", swarm())
     monkeypatch.setattr(entrypoint, "in_background", lambda work: work())
     monkeypatch.setattr(progress, "set_up", lambda: None)
     monkeypatch.setattr(ready, "READINESS", ready.Readiness())
+    for module in (entrypoint, main):
+        monkeypatch.setattr(module, "stopped_rounds", stopped_rounds)
+    for module in (entrypoint, dispatcher):
+        monkeypatch.setattr(module, "stopped_runs", stopped_runs)
     return Agent()
+
+
+@pytest.fixture
+def reached(agent, monkeypatch) -> Agent:
+    """The agent, reached by the backend as it is in the product."""
+
+    def post(_, json, headers, timeout):
+        return agent.send(json, headers)
+
+    monkeypatch.setattr(agent_service.httpx, "post", post)
+    return agent
 
 
 class StubModel(GenericFakeChatModel):

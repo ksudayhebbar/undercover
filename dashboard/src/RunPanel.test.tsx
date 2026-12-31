@@ -83,3 +83,12 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "Start a dispatch" }));
   expect(await screen.findByText(message)).toBeDefined();
 });
+
+it("says why a run stopped", async () => {
+  const note = "The agent stopped answering";
+  stubApi({
+    "/api/dispatches/current": { ...dispatch, status: "stopped", note },
+  });
+  renderFor(<RunPanel />);
+  expect(await screen.findByText(note)).toBeDefined();
+});

@@ -6,7 +6,6 @@ from backend import agent_service, db
 from backend.tests.rounds import (
     ANSWERS,
     CHANGE,
-    DANA,
     answer,
     current,
     evaluate,
@@ -18,11 +17,12 @@ from backend.tests.rounds import (
     try_change,
 )
 from backend.tests.sign_in import signed_in
+from backend.tests.start import evaluation, open_round
 from backend.tests.stub_judge import answer as graded
 from backend.tests.stub_judge import stub_judge
 
 __all__ = ["small_sets"]
-pytestmark = pytest.mark.usefixtures("small_sets")
+pytestmark = pytest.mark.usefixtures("small_sets", "taken")
 
 RECIPE = {"recipe": "1. Look for causes, not cases.", "reason": "Rules overfit."}
 
@@ -69,10 +69,10 @@ def test_a_version_with_no_grade_is_rolled_back(client, monkeypatch):
 def test_only_whole_evaluations_that_rounds_ran_count(client):
     for tiny in (True, False):
         body = {"claim_set": "held_out", "tiny": tiny, "agents": 5}
-        run_id = client.post("/api/evaluations", json=body).json()["run_id"]
+        run_id = evaluation(**body)
         play(client, run_id, right=0)
     assert client.get("/api/configurations").json()[0]["scores"] == {}
-    round_id = client.post("/api/rounds", json=DANA).json()["round_id"]
+    round_id = open_round()
     evaluate(client, round_id, {"right": 5}, {"right": 4}, {"right": 3})
     scores = client.get("/api/configurations").json()[0]["scores"]
     assert scores["evaluation"]["accuracy"] == 1
@@ -183,8 +183,9 @@ def test_an_answer_to_an_old_proposal_is_refused(client):
     seen = latest(client)["proposal"]["number"]
     answer(client, round_id, "reject", "Shorter, please.")
     post(client, round_id, "change", CHANGE)
-    late = {**DANA, "proposal": seen, "decision": "approve", "reason": ""}
-    assert post(client, round_id, "decision", late).status_code == 409
+    late = {"proposal": seen, "decision": "approve", "reason": ""}
+    refused = client.post(f"/api/agent/rounds/{round_id}/decision", json=late)
+    assert refused.status_code == 409
     assert latest(client)["version"] is None
 
 
@@ -266,7 +267,7 @@ def test_a_new_models_estimate_is_scaled_by_its_prices(client):
 
 
 def test_an_evaluation_cut_short_by_the_limit_is_stopped(client):
-    round_id = client.post("/api/rounds", json=DANA).json()["round_id"]
+    round_id = open_round()
     run_id = post(client, round_id, "evaluations").json()["run_id"]
     # The third claim takes the round to its limit, so the last two never start
     assert play(client, run_id, cost=0.17) == "stopped"
@@ -315,7 +316,7 @@ def test_a_round_stopped_before_its_verdict_changes_nothing(client, monkeypatch)
     ):
         assert post(client, round_id, path, body).status_code == 409
     # Another can start now
-    assert client.post("/api/rounds", json=DANA).is_success
+    assert client.post("/api/agent/round").is_success
 
 
 def test_a_round_stopped_after_its_verdict_keeps_it(client):
@@ -328,18 +329,6 @@ def test_a_round_stopped_after_its_verdict_keeps_it(client):
         "kept",
         2,
     )
-
-
-def test_a_restart_stops_a_working_round_and_leaves_a_waiting_one(client):
-    round_id = start(client)
-    post(client, round_id, "change", CHANGE)
-    client.post("/api/runs/stop")
-    assert latest(client)["stage"] == "change_waiting"
-    answer(client, round_id)
-    client.post("/api/runs/stop")
-    found = latest(client)
-    assert (found["stage"], found["note"]) == ("stopped", "The agent's service stopped")
-    assert current(client) == 1
 
 
 def test_a_round_keeps_the_settings_it_started_with(client):
@@ -373,7 +362,8 @@ def test_a_version_nobody_evaluated_is_rolled_back(client):
 
 def test_one_round_is_open_at_a_time(client):
     round_id = start(client)
-    refused = client.post("/api/rounds", json=DANA)
+    post(client, round_id, "change", CHANGE)
+    refused = client.post("/api/agent/round")
     assert refused.status_code == 409
     assert refused.json()["detail"] == f"Round {round_id} is still open"
     assert client.get("/api/rounds/99").status_code == 404
@@ -407,12 +397,16 @@ def test_only_a_senior_handler_runs_a_round(client, path, body):
     assert nobody.status_code == 401
 
 
-def test_an_answer_goes_to_the_agent_with_the_handler(client, monkeypatch):
-    asked = []
-    monkeypatch.setattr(agent_service, "ask", lambda *a, **k: asked.append((a, k)))
-    assert client.post("/api/agent/round").status_code == 202
-    client.post("/api/agent/rounds/7/decision", json=ANSWER)
-    assert asked == [
-        (("start_round",), DANA),
-        (("answer",), {"round_id": 7, **ANSWER, **DANA}),
+def test_the_agent_reads_the_answer_it_carries_a_round_on_with(client, taken):
+    assert client.post("/api/agent/round").json() == {"round_id": 1}
+    evaluate(client, 1)
+    post(client, 1, "change", CHANGE)
+    number = latest(client)["proposal"]["number"]
+    path = f"/api/rounds/1/answers/{number}"
+    assert client.get(path).status_code == 404
+    answer(client, 1, "reject", " Too narrow. ")
+    assert taken == [
+        {"operation": "work_round", "round_id": 1},
+        {"operation": "carry_round_on", "round_id": 1, "proposal_id": number},
     ]
+    assert client.get(path).json() == {"decision": "reject", "reason": "Too narrow."}

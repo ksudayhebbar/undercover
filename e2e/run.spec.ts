@@ -1,22 +1,8 @@
 import { expect, type APIRequestContext } from "@playwright/test";
+import { asked } from "./asked";
 import { decide } from "./decide";
 import { signIn } from "./sign-in";
 import { test } from "./test";
-
-const NEW = { agents: 5 };
-
-async function reached(request: APIRequestContext, payload: object) {
-  await expect(async () => {
-    const calls = await request.get("http://127.0.0.1:8003");
-    expect(await calls.json()).toContainEqual(payload);
-  }).toPass();
-}
-
-async function create(request: APIRequestContext, path: string, data: object) {
-  const created = await request.post(path, { data });
-  const { run_id } = (await created.json()) as { run_id: number };
-  return run_id;
-}
 
 async function decline(
   request: APIRequestContext,
@@ -52,13 +38,16 @@ test("a dispatch started on the dashboard reaches the agent", async ({
   await expect(
     page.getByText("Started. Progress shows on this page."),
   ).toBeVisible();
-  await reached(request, { operation: "start_dispatch", agents: 7 });
-
-  const runId = await create(request, "/api/dispatches", NEW);
+  const { run_id: runId } = await asked(request, "work_run");
   await expect(
     page.getByRole("heading", { name: `Run ${String(runId)}` }),
   ).toBeVisible();
   await expect(page.getByText("Running")).toBeVisible();
+  // The app keeps one run going at a time
+  await page.getByRole("button", { name: "Start a dispatch" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    `Dispatch ${String(runId)} is running`,
+  );
   await decline(request, "CLM-1010", runId);
   await request.post(`/api/runs/${String(runId)}/finish`);
   await expect(page.getByText("Finished", { exact: true })).toBeVisible();
@@ -72,19 +61,10 @@ test("an evaluation started on the dashboard is scored", async ({
 }) => {
   await signIn(page);
   await page.goto("/#/scoreboard");
-  await page.getByRole("combobox").selectOption("held_out");
-  await page.getByLabel("Only the five tiny claims").check();
+  await page.getByRole("combobox").selectOption("evaluation");
   await page.getByLabel("Claim agents at once").fill("5");
   await page.getByRole("button", { name: "Start an evaluation" }).click();
-  await reached(request, {
-    operation: "start_evaluation",
-    claim_set: "held_out",
-    tiny: true,
-    agents: 5,
-  });
-
-  const body = { ...NEW, claim_set: "evaluation", tiny: false };
-  const runId = await create(request, "/api/evaluations", body);
+  const { run_id: runId } = await asked(request, "work_run");
   const claimId = `EV${String(runId)}-1001`;
   await decline(request, claimId, runId);
   await request.post(`/api/runs/${String(runId)}/finish`);

@@ -169,7 +169,7 @@ def test_the_judges_address_comes_from_the_environment(monkeypatch):
 
 def test_a_finished_or_stopped_run_stays_as_it_is(client):
     run_id = create(client, tiny=True)
-    client.post("/api/runs/stop")
+    client.post(f"/api/runs/{run_id}/fail", json={"note": "It broke"})
     assert finish(client, run_id) == "stopped"
 
 

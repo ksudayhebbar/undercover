@@ -3,6 +3,11 @@ import { StartRun } from "./StartRun";
 import { RunBadge, StatusBadge } from "./StatusBadge";
 import { usePolling } from "./usePolling";
 
+export function WhyStopped({ run }: Readonly<{ run: Run }>) {
+  if (run.status !== "stopped" || !run.note) return null;
+  return <p className="error">{run.note}</p>;
+}
+
 export function RunFacts({ run }: Readonly<{ run: Run }>) {
   return (
     <p className="muted">
@@ -88,6 +93,7 @@ export function RunPanel() {
             </h3>
             <RunBadge status={run.status} />
           </div>
+          <WhyStopped run={run} />
           <RunFacts run={run} />
           {run.summary && <Summary summary={run.summary} />}
           <ul className="run-claims">
