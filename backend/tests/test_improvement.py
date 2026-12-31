@@ -1,6 +1,5 @@
 import json
 
-import httpx
 import pytest
 
 from backend import agent_service, db
@@ -293,13 +292,13 @@ def test_the_improvers_own_calls_count(client):
 
 def test_a_round_stopped_before_its_verdict_changes_nothing(client, monkeypatch):
     told = []
-    monkeypatch.setattr(agent_service, "notify", told.append)
+    monkeypatch.setattr(agent_service, "tell", lambda *a, **k: told.append((a, k)))
     round_id = start(client)
     post(client, round_id, "change", CHANGE)
     answer(client, round_id)
     run_id = post(client, round_id, "evaluations").json()["run_id"]
     assert post(client, round_id, "stop").json() == {"stage": "stopped"}
-    assert told == [f"/rounds/{round_id}/stop"]
+    assert told == [(("stop_round",), {"round_id": round_id})]
     found = latest(client)
     assert (found["stage"], found["note"]) == ("stopped", "Stopped by Dana Whitfield")
     assert (found["verdict"], current(client)) == ("rolled_back", 1)
@@ -409,18 +408,11 @@ def test_only_a_senior_handler_runs_a_round(client, path, body):
 
 
 def test_an_answer_goes_to_the_agent_with_the_handler(client, monkeypatch):
-    calls = []
-
-    def stand_in(url, json, timeout):
-        calls.append((url.split("8002")[1], json))
-        request = httpx.Request("POST", url)
-        return httpx.Response(202, json={"status": "accepted"}, request=request)
-
-    monkeypatch.delenv("UNDERCOVER_AGENT", raising=False)
-    monkeypatch.setattr(agent_service.httpx, "post", stand_in)
+    asked = []
+    monkeypatch.setattr(agent_service, "ask", lambda *a, **k: asked.append((a, k)))
     assert client.post("/api/agent/round").status_code == 202
     client.post("/api/agent/rounds/7/decision", json=ANSWER)
-    assert calls == [
-        ("/rounds", DANA),
-        ("/rounds/7/decision", {**ANSWER, **DANA}),
+    assert asked == [
+        (("start_round",), DANA),
+        (("answer",), {"round_id": 7, **ANSWER, **DANA}),
     ]

@@ -17,6 +17,7 @@ def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
     trust(monkeypatch)
     # Nothing listens here, so no test reaches a real agent
     monkeypatch.setenv("UNDERCOVER_AGENT", "http://127.0.0.1:9")
+    monkeypatch.delenv("UNDERCOVER_AGENT_RUNTIME", raising=False)
     stub_judge(monkeypatch)
     monkeypatch.delenv("MODEL_NAME", raising=False)
     with TestClient(app, headers={**signed_in(), **AGENT}) as test_client:

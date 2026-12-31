@@ -1,5 +1,3 @@
-import httpx
-
 from backend import agent_service
 from backend.tests.decisions import record
 
@@ -56,30 +54,22 @@ def test_unknown_run(client):
     assert client.post("/api/runs/99/finish").status_code == 404
 
 
-def answer(code, body, calls):
-    def post(url, json, timeout):
-        calls.append((url, json))
-        return httpx.Response(code, json=body, request=httpx.Request("POST", url))
-
-    return post
-
-
 def test_asking_for_a_dispatch_passes_the_number_of_agents(client, monkeypatch):
-    calls = []
-    post = answer(202, {"status": "accepted"}, calls)
-    monkeypatch.delenv("UNDERCOVER_AGENT", raising=False)
-    monkeypatch.setattr(agent_service.httpx, "post", post)
-    asked = client.post("/api/agent/dispatch", json={"agents": 7})
-    assert asked.status_code == 202
+    asked = []
+    monkeypatch.setattr(agent_service, "ask", lambda *a, **k: asked.append((a, k)))
+    accepted = client.post("/api/agent/dispatch", json={"agents": 7})
+    assert accepted.status_code == 202
     for agents in (0, 26):
         body = {"agents": agents}
         assert client.post("/api/agent/dispatch", json=body).status_code == 422
-    assert calls == [("http://127.0.0.1:8002/dispatches", {"agents": 7})]
+    assert asked == [(("start_dispatch",), {"agents": 7})]
 
 
 def test_the_agents_refusal_is_passed_on(client, monkeypatch):
-    post = answer(409, {"detail": "A run is already going"}, [])
-    monkeypatch.setattr(agent_service.httpx, "post", post)
+    def ask(*_, **__):
+        raise agent_service.NotTaken(409, "A run is already going")
+
+    monkeypatch.setattr(agent_service, "ask", ask)
     refused = client.post("/api/agent/dispatch", json={"agents": 3})
     assert (refused.status_code, refused.json()["detail"]) == (
         409,
@@ -87,14 +77,10 @@ def test_the_agents_refusal_is_passed_on(client, monkeypatch):
     )
 
 
-def test_the_start_says_when_the_service_is_not_running(client, monkeypatch):
-    def post(url, json, timeout):
-        raise httpx.ConnectError("no answer")
-
-    monkeypatch.setattr(agent_service.httpx, "post", post)
+def test_the_start_says_when_the_agent_is_not_running(client):
     refused = client.post("/api/agent/dispatch", json={"agents": 3})
     assert refused.status_code == 503
-    assert refused.json()["detail"] == "The agent's service isn't running"
+    assert refused.json()["detail"] == "The agent isn't running"
 
 
 def status(client, claim_id):

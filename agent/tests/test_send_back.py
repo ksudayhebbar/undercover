@@ -5,7 +5,7 @@ from threading import Barrier, Thread
 import pytest
 from langchain_core.messages import HumanMessage
 
-from agent import claim, dispatcher, harness, memory, service
+from agent import claim, dispatcher, entrypoint, harness, memory
 from agent.tests.conftest import (
     BrokenModel,
     StoppingModel,
@@ -179,9 +179,9 @@ def test_only_the_last_decision_is_remembered(api, monkeypatch):
     assert "payout $900.00" in decision.text
 
 
-def test_the_service_refuses_a_claim_already_taken(paused, monkeypatch):
+def test_the_agent_refuses_a_claim_already_taken(paused, agent, monkeypatch):
     send_back(paused)
-    monkeypatch.setattr(service, "in_background", lambda work: None)
-    assert service.resume_claim("CLM-1003") == {"status": "accepted"}
-    with pytest.raises(service.HTTPException, match="already being worked"):
-        service.resume_claim("CLM-1003")
+    monkeypatch.setattr(entrypoint, "in_background", lambda work: None)
+    assert agent.ask("resume_claim", claim_id="CLM-1003") == {"accepted": True}
+    refused = agent.ask("resume_claim", claim_id="CLM-1003")
+    assert "already being worked" in refused["refused"]

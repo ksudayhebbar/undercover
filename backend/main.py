@@ -536,7 +536,7 @@ def sign_off(
     payout = claim_so_far(conn, claim_id)["decision"]["payout"]
     conn.execute(insert(db.payments).values(**signed, amount=payout))
     # After the commit and the answer, so both stand whatever the agent does
-    background.add_task(agent_service.notify, f"/claims/{claim_id}/resume")
+    background.add_task(agent_service.tell, "resume_claim", claim_id=claim_id)
     return claim
 
 
@@ -561,7 +561,7 @@ def send_back_claim(
     conn.execute(
         insert(db.steps).values(claim_id=claim_id, kind="sent_back", content=noted)
     )
-    background.add_task(agent_service.notify, f"/claims/{claim_id}/resume")
+    background.add_task(agent_service.tell, "resume_claim", claim_id=claim_id)
     return claim
 
 

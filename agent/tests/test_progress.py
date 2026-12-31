@@ -10,4 +10,5 @@ def test_a_process_shares_four_connections(monkeypatch):
     progress.pool.cache_clear()
     assert progress.pool() is progress.pool() is opened
     assert progress.POOL_SIZE == 4
+    assert progress.SETTINGS["prepare_threshold"] is None
     progress.pool.cache_clear()

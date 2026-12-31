@@ -1,6 +1,5 @@
 import json
 
-import httpx
 import pytest
 
 from backend import agent_service, db
@@ -122,17 +121,11 @@ def test_a_stopped_evaluation_shows_as_stopped(client):
 
 
 def test_asking_for_an_evaluation(client, monkeypatch):
-    calls = []
-
-    def post(url, json, timeout):
-        calls.append((url.rsplit("/", 1)[1], json))
-        request = httpx.Request("POST", url)
-        return httpx.Response(202, json={"status": "accepted"}, request=request)
-
-    monkeypatch.setattr(agent_service.httpx, "post", post)
+    asked = []
+    monkeypatch.setattr(agent_service, "ask", lambda *a, **k: asked.append((a, k)))
     body = {"claim_set": "held_out", "tiny": True, "agents": 5}
     assert client.post("/api/agent/evaluation", json=body).status_code == 202
-    assert calls == [("evaluations", body)]
+    assert asked == [(("start_evaluation",), body)]
 
 
 @pytest.mark.parametrize("claim_set", ["evaluation", "held_out"])

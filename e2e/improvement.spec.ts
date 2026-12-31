@@ -42,7 +42,10 @@ test("a senior handler approves the improver's change", async ({
   await expect(dialog).toBeHidden();
   await expect(async () => {
     const calls = await request.get("http://127.0.0.1:8003");
-    expect(await calls.json()).toContain('/rounds {"handler_id":"HND-01"}');
+    expect(await calls.json()).toContainEqual({
+      operation: "start_round",
+      handler_id: "HND-01",
+    });
   }).toPass();
 
   // The test plays the agent's service from here
@@ -62,17 +65,14 @@ test("a senior handler approves the improver's change", async ({
   await expect(page.getByText("Check the dates first.")).toBeVisible();
   await page.getByRole("button", { name: "Approve" }).click();
   await dialog.getByRole("button", { name: "Approve" }).click();
-  const asked = `/rounds/${String(id)}/decision `;
-  let answer = "";
+  let answer: { operation: string } | undefined;
   await expect(async () => {
     const calls = await request.get("http://127.0.0.1:8003");
-    const found = (await calls.json()) as string[];
-    answer = found.find((call) => call.startsWith(asked)) ?? "";
-    expect(answer).not.toBe("");
+    const found = (await calls.json()) as { operation: string }[];
+    answer = found.find((payload) => payload.operation === "answer");
+    expect(answer).toBeDefined();
   }).toPass();
-  await request.post(`${round}/decision`, {
-    data: JSON.parse(answer.slice(asked.length)) as object,
-  });
+  await request.post(`${round}/decision`, { data: answer });
   await evaluate(request, round);
   await request.post(`${round}/verdict`);
   await expect(page.getByText(/Version 2 was rolled back/)).toBeVisible();

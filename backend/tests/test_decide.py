@@ -1,4 +1,3 @@
-import httpx
 import pytest
 
 from backend import agent_service
@@ -286,14 +285,14 @@ def test_a_lookup_keeps_its_source(client):
 def test_a_sign_off_asks_the_agent_to_resume_the_claim(client, monkeypatch, caplog):
     told = []
 
-    def post(path, body):
-        told.append(path)
-        raise httpx.ReadTimeout("no answer")
+    def ask(operation, **inputs):
+        told.append((operation, inputs))
+        raise agent_service.NoAnswer
 
-    monkeypatch.setattr(agent_service, "post", post)
+    monkeypatch.setattr(agent_service, "ask", ask)
     decide(client, "CLM-1003", 3750)
     assert sign_off(client).json()["status"] == "decided"
-    assert told == ["/claims/CLM-1003/resume"]
+    assert told == [("resume_claim", {"claim_id": "CLM-1003"})]
     assert "The agent did not hear" in caplog.text
     assert client.get("/api/claims/CLM-1003").json()["payment"]["amount"] == 3750
     assert sign_off(client).status_code == 409

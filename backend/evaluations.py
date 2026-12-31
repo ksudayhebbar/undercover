@@ -183,7 +183,8 @@ def version_scores(conn: Connection) -> dict[int, dict[str, dict[str, Any]]]:
 )
 def ask_for_evaluation(request: EvaluationRequest, _: Handler) -> dict[str, str]:
     """Ask the agent's service to start an evaluation, with N claim agents at once."""
-    return agent_service.start("/evaluations", request.model_dump())
+    agent_service.ask("start_evaluation", **request.model_dump())
+    return {"status": "accepted"}
 
 
 @router.post("/api/evaluations", operation_id="create_evaluation", dependencies=AGENT)

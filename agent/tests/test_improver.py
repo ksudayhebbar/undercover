@@ -4,12 +4,11 @@ from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy import select
 
-from agent import claim, improver, main, service
+from agent import claim, entrypoint, improver, main, ready
 from agent.tests.conftest import USAGE, StubModel, call, swarm
 from backend import agent_service, db
 from backend.tests.rounds import CHANGE, current, latest, small_sets
@@ -26,19 +25,18 @@ def client(api):
 
 
 @pytest.fixture
-def agent(api, small_sets, monkeypatch):
-    """The agent's service on stub models, working before it answers, and reached by
-    the backend as it is in the product."""
-    monkeypatch.setattr(service, "claim_model", swarm())
-    monkeypatch.setattr(service, "in_background", lambda work: work())
-    monkeypatch.setattr(main, "stopped_rounds", set())
-    for module in (service, main):
-        monkeypatch.setattr(module, "stopped_rounds", main.stopped_rounds)
-    found = TestClient(service.app)
-    monkeypatch.setattr(
-        agent_service, "post", lambda path, body: found.post(path, json=body)
-    )
-    return found
+def reached(agent, small_sets, monkeypatch):
+    """The agent, reached by the backend as it is in the product."""
+    monkeypatch.setattr(entrypoint, "claim_model", swarm())
+    for module in (entrypoint, main):
+        monkeypatch.setattr(module, "stopped_rounds", set())
+    main.stopped_rounds = entrypoint.stopped_rounds
+
+    def post(_, json, headers, timeout):
+        return agent.send(json, headers)
+
+    monkeypatch.setattr(agent_service.httpx, "post", post)
+    return agent
 
 
 @pytest.fixture
@@ -47,7 +45,7 @@ def script(monkeypatch):
 
     def give(*messages):
         model = Watched(messages=iter(messages), seen=[])
-        monkeypatch.setattr(service, "improver_model", lambda: model)
+        monkeypatch.setattr(entrypoint, "improver_model", lambda: model)
         return model
 
     return give
@@ -75,7 +73,7 @@ def told(model):
     return next(m for m in reversed(model.seen[-1]) if isinstance(m, ToolMessage)).text
 
 
-def test_a_whole_round(api, agent, script, saver):
+def test_a_whole_round(api, reached, script, saver):
     model = script(
         call("read_results"),
         call("propose_change", **CHANGE),
@@ -92,7 +90,7 @@ def test_a_whole_round(api, agent, script, saver):
     assert "evaluation_set" in json.loads(told(model))
     assert "add a rule to the instructions" in model.seen[0][0].text
     # While it waits, other work can go on
-    assert not service.RUN.lock.locked()
+    assert not entrypoint.RUN.lock.locked()
     assert current(api) == 1
 
     answer(api)
@@ -112,7 +110,7 @@ def test_a_whole_round(api, agent, script, saver):
     assert [name[:8] for name in saver.storage if saver.storage[name]] == ["round-1-"]
 
 
-def test_a_rejection_reaches_the_improver(api, agent, script):
+def test_a_rejection_reaches_the_improver(api, reached, script):
     model = script(
         call("propose_change", **CHANGE), call("propose_change", **CHANGE), DONE
     )
@@ -124,7 +122,7 @@ def test_a_rejection_reaches_the_improver(api, agent, script):
     assert len(api.get("/api/configurations").json()) == 1
 
 
-def test_a_proposal_we_do_not_allow_never_reaches_a_handler(api, agent, script):
+def test_a_proposal_we_do_not_allow_never_reaches_a_handler(api, reached, script):
     model = script(
         call("propose_change", **{**CHANGE, "model": "openai/gpt-7"}),
         call("propose_change", model="openai/gpt-6-luna"),
@@ -140,7 +138,7 @@ def test_a_proposal_we_do_not_allow_never_reaches_a_handler(api, agent, script):
     )
 
 
-def test_two_proposals_in_one_reply_are_sent_back(api, agent, script):
+def test_two_proposals_in_one_reply_are_sent_back(api, reached, script):
     both = call("propose_change", **CHANGE)
     both.tool_calls.append({**both.tool_calls[0], "id": "second"})
     model = script(both, DONE)
@@ -149,31 +147,31 @@ def test_two_proposals_in_one_reply_are_sent_back(api, agent, script):
     assert latest(api)["stage"] == "finished"
 
 
-def test_an_approval_waits_while_a_dispatch_runs(api, agent, script):
+def test_an_approval_waits_while_a_dispatch_runs(api, reached, script):
     script(call("propose_change", **CHANGE), DONE)
     api.post("/api/agent/round")
-    service.RUN.take("A dispatch is running")
+    entrypoint.RUN.take("A dispatch is running")
     refused = answer(api)
-    service.RUN.release()
+    entrypoint.RUN.release()
     assert refused.status_code == 409
     assert refused.json()["detail"].startswith("A dispatch is running")
     found = latest(api)
     assert (found["stage"], found["decisions"]) == ("change_waiting", [])
 
 
-def test_a_refused_answer_lets_the_next_work_start(api, agent, script):
+def test_a_refused_answer_lets_the_next_work_start(api, reached, script):
     script(call("propose_change", **CHANGE), DONE)
     api.post("/api/agent/round")
-    assert answer(api, "reject", " ").status_code == 422
+    assert answer(api, "reject", " ").status_code == 409
     second = api.post("/api/agent/round")
     assert (second.status_code, second.json()["detail"]) == (
         409,
         "Round 1 is still open",
     )
-    assert not service.RUN.lock.locked()
+    assert not entrypoint.RUN.lock.locked()
 
 
-def test_a_round_that_cannot_afford_its_first_evaluations_stops(api, agent, script):
+def test_a_round_that_cannot_afford_its_first_evaluations_stops(api, reached, script):
     script(DONE)
     api.put("/api/settings/spending_limit", json={"value": 0})
     api.post("/api/agent/round")
@@ -183,7 +181,7 @@ def test_a_round_that_cannot_afford_its_first_evaluations_stops(api, agent, scri
 
 
 def test_a_version_cut_short_by_the_limit_is_rolled_back(
-    api, agent, script, monkeypatch
+    api, reached, script, monkeypatch
 ):
     model = script(call("propose_change", **CHANGE), call("run_evaluation"), DONE)
     api.post("/api/agent/round")
@@ -204,7 +202,7 @@ def test_a_version_cut_short_by_the_limit_is_rolled_back(
     assert current(api) == 1
 
 
-def test_a_stopped_round_starts_no_more_claims_or_model_calls(api, agent, script):
+def test_a_stopped_round_starts_no_more_claims_or_model_calls(api, reached, script):
     model = script(call("propose_change", **CHANGE), call("run_evaluation"), DONE)
     api.post("/api/agent/round")
     calls = []
@@ -216,7 +214,7 @@ def test_a_stopped_round_starts_no_more_claims_or_model_calls(api, agent, script
         calls.append(version)
         return claim_model
 
-    service.claim_model = stopping
+    entrypoint.claim_model = stopping
     before = len(model.seen)
     answer(api)
     found = latest(api)
@@ -226,15 +224,13 @@ def test_a_stopped_round_starts_no_more_claims_or_model_calls(api, agent, script
         last = found["evaluations"][-1]["run_id"]
         worked = conn.execute(select(db.work).where(db.work.c.run_id == last)).all()
     assert worked == []
-    assert not service.RUN.lock.locked()
+    assert not entrypoint.RUN.lock.locked()
 
 
-def test_a_waiting_round_survives_a_restart(api, agent, script, monkeypatch):
+def test_a_waiting_round_survives_a_restart(api, reached, script, monkeypatch):
     script(call("propose_change", **CHANGE))
     api.post("/api/agent/round")
-    monkeypatch.setattr(service.progress, "set_up", lambda: None)
-    with TestClient(service.app):
-        assert latest(api)["stage"] == "change_waiting"
+    monkeypatch.setattr(ready, "READINESS", ready.Readiness())
     # A new process builds the improver again from its saved thread
     model = script(DONE)
     answer(api, "reject", "Not this one.")
@@ -242,14 +238,14 @@ def test_a_waiting_round_survives_a_restart(api, agent, script, monkeypatch):
     assert latest(api)["stage"] == "finished"
 
 
-def test_a_round_that_breaks_is_stopped(api, agent, script):
+def test_a_round_that_breaks_is_stopped(api, reached, script):
     script()
     api.post("/api/agent/round")
     assert latest(api)["stage"] == "stopped"
-    assert not service.RUN.lock.locked()
+    assert not entrypoint.RUN.lock.locked()
 
 
-def test_the_improvers_calls_are_limited(api, agent, script, monkeypatch):
+def test_the_improvers_calls_are_limited(api, reached, script, monkeypatch):
     monkeypatch.setattr(improver, "MODEL_CALL_LIMIT", 3)
     model = script(*(call("read_results") for _ in range(10)))
     api.post("/api/agent/round")
@@ -267,7 +263,7 @@ class Tags(BaseCallbackHandler):
         self.found.add(tuple((metadata or {}).get("langfuse_tags", ())))
 
 
-def test_a_round_is_traced_in_one_session(api, agent, script, monkeypatch):
+def test_a_round_is_traced_in_one_session(api, reached, script, monkeypatch):
     claims, rounds, sessions = Tags(), Tags(), []
 
     def tracing(session):

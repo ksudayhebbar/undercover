@@ -38,8 +38,8 @@ Once you approve, I'll save this as `docs/PLAN_RUNTIME.md`, then build one phase
 - `agent/entrypoint.py` replaces `agent/service.py`, on port 8080, with the agent's key required off Runtime and credentials from Identity on it
 - `backend/agent_service.py` gets two routes, laptop and Runtime, each making one attempt and telling "not taken" from "may have started"
 - Add the `runtime` dependency group and `check:runtime`, and turn prepared statements off
-- [ ] pytest: every agent and app-route case in the brief's step 3, with nothing opened on import
-- [ ] `npm run check:runtime` passes, and `runtime/main.py` answers its health check on port 8080
+- [x] pytest: every agent and app-route case in the brief's step 3, with nothing opened on import
+- [x] `npm run check:runtime` passes, and `runtime/main.py` answers its health check on port 8080
 
 ## Phase 4: The app keeps one run at a time (the largest)
 

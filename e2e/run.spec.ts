@@ -5,10 +5,10 @@ import { test } from "./test";
 
 const NEW = { agents: 5 };
 
-async function reached(request: APIRequestContext, call: string) {
+async function reached(request: APIRequestContext, payload: object) {
   await expect(async () => {
     const calls = await request.get("http://127.0.0.1:8003");
-    expect(await calls.json()).toContain(call);
+    expect(await calls.json()).toContainEqual(payload);
   }).toPass();
 }
 
@@ -52,7 +52,7 @@ test("a dispatch started on the dashboard reaches the agent", async ({
   await expect(
     page.getByText("Started. Progress shows on this page."),
   ).toBeVisible();
-  await reached(request, '/dispatches {"agents":7}');
+  await reached(request, { operation: "start_dispatch", agents: 7 });
 
   const runId = await create(request, "/api/dispatches", NEW);
   await expect(
@@ -76,10 +76,12 @@ test("an evaluation started on the dashboard is scored", async ({
   await page.getByLabel("Only the five tiny claims").check();
   await page.getByLabel("Claim agents at once").fill("5");
   await page.getByRole("button", { name: "Start an evaluation" }).click();
-  await reached(
-    request,
-    '/evaluations {"claim_set":"held_out","tiny":true,"agents":5}',
-  );
+  await reached(request, {
+    operation: "start_evaluation",
+    claim_set: "held_out",
+    tiny: true,
+    agents: 5,
+  });
 
   const body = { ...NEW, claim_set: "evaluation", tiny: false };
   const runId = await create(request, "/api/evaluations", body);

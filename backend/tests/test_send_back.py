@@ -2,7 +2,6 @@
 
 from threading import Barrier, Thread
 
-import httpx
 import pytest
 
 from backend import agent_service
@@ -24,14 +23,14 @@ def held(client):
 def test_a_decision_is_kept_with_its_note(held, monkeypatch, caplog):
     told = []
 
-    def post(path, body):
-        told.append(path)
-        raise httpx.ConnectError("away")
+    def ask(operation, **inputs):
+        told.append((operation, inputs))
+        raise agent_service.NotTaken(503, "away")
 
-    monkeypatch.setattr(agent_service, "post", post)
+    monkeypatch.setattr(agent_service, "ask", ask)
     sent = held.post(f"{CLAIM}/send-back", json=NOTE)
     assert (sent.status_code, sent.json()["status"]) == (200, "sent_back")
-    assert told == [f"{CLAIM.removeprefix('/api')}/resume"]
+    assert told == [("resume_claim", {"claim_id": "CLM-1003"})]
     assert "The agent did not hear" in caplog.text
     found = held.get(CLAIM).json()
     assert (found["decision"], found["payment"]) == (None, None)

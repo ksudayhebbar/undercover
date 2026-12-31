@@ -14,7 +14,7 @@ export default defineConfig({
   webServer: [
     {
       command: "node e2e/agent.ts",
-      url: AGENT_URL,
+      url: `${AGENT_URL}/ping`,
       reuseExistingServer: false,
     },
     {
@@ -35,6 +35,8 @@ export default defineConfig({
         UNDERCOVER_DB: "e2e/e2e.db",
         UNDERCOVER_RESET: "1",
         UNDERCOVER_AGENT: AGENT_URL,
+        UNDERCOVER_AGENT_RUNTIME: "",
+        MODEL_NAME: "",
         UNDERCOVER_API_KEY: API_KEY,
         VITE_SUPABASE_URL: AUTH_URL,
         OPENROUTER_API_KEY: "stand-in",

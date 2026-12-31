@@ -9,13 +9,13 @@ from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent import check, claim, dispatcher, main, progress
+from agent import check, claim, dispatcher, entrypoint, main, progress, ready
 from agent.harness import work_claim
 from agent.main import Job
 from agent.tests.gateway import serve
 from backend import db
 from backend.main import app
-from backend.tests.sign_in import AGENT, signed_in, trust
+from backend.tests.sign_in import AGENT, API_KEY, signed_in, trust
 from backend.tests.stub_judge import stub_judge
 from context.server import build_server
 
@@ -45,6 +45,7 @@ def api(tmp_path, monkeypatch, saver) -> Iterator[TestClient]:
     trust(monkeypatch)
     # Nothing listens here, so no test reaches a real agent
     monkeypatch.setenv("UNDERCOVER_AGENT", "http://127.0.0.1:9")
+    monkeypatch.delenv("UNDERCOVER_AGENT_RUNTIME", raising=False)
     stub_judge(monkeypatch)
     monkeypatch.delenv("UNDERCOVER_MEMORY_ID", raising=False)
     for name in ("MODEL_NAME", "UNDERCOVER_GATEWAY_URL", "UNDERCOVER_CONTEXT"):
@@ -55,6 +56,36 @@ def api(tmp_path, monkeypatch, saver) -> Iterator[TestClient]:
         agents.portal = client.portal
         monkeypatch.setattr(main, "backend", lambda: agents)
         yield client
+
+
+class Agent:
+    """The agent's AgentCore app on stub models, working before it answers."""
+
+    def __init__(self) -> None:
+        self.app = TestClient(entrypoint.app)
+        self.headers = {"Authorization": f"Bearer {API_KEY}"}
+
+    def send(self, payload, headers=None):
+        sent = self.headers if headers is None else headers
+        return self.app.post("/invocations", json=payload, headers=sent)
+
+    def ask(self, operation, **inputs):
+        """Send a payload that should be understood, and return the answer."""
+        answer = self.send({"operation": operation, **inputs})
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+
+    def ping(self):
+        return self.app.get("/ping").json()["status"]
+
+
+@pytest.fixture
+def agent(api, monkeypatch) -> Agent:
+    monkeypatch.setattr(entrypoint, "claim_model", swarm())
+    monkeypatch.setattr(entrypoint, "in_background", lambda work: work())
+    monkeypatch.setattr(progress, "set_up", lambda: None)
+    monkeypatch.setattr(ready, "READINESS", ready.Readiness())
+    return Agent()
 
 
 class StubModel(GenericFakeChatModel):

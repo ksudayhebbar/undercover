@@ -202,7 +202,8 @@ def stop(conn: Connection, found: Row, note: str) -> None:
 @router.post("/api/agent/round", operation_id="ask_for_round", status_code=202)
 def ask_for_round(handler: SeniorHandler) -> dict[str, str]:
     """Ask the agent's service to start a round of improvement."""
-    return agent_service.start("/rounds", {"handler_id": handler["handler_id"]})
+    agent_service.ask("start_round", handler_id=handler["handler_id"])
+    return {"status": "accepted"}
 
 
 @router.post(
@@ -215,7 +216,8 @@ def answer_proposal(
 ) -> dict[str, str]:
     """Pass the handler's answer to a proposal on to the agent's service."""
     body = {**answer.model_dump(), "handler_id": handler["handler_id"]}
-    return agent_service.start(f"/rounds/{round_id}/decision", body)
+    agent_service.ask("answer", round_id=round_id, **body)
+    return {"status": "accepted"}
 
 
 @router.post("/api/rounds/{round_id}/stop", operation_id="stop_round")
@@ -224,7 +226,7 @@ def stop_round(
 ) -> dict[str, str]:
     """Stop an open round as the signed-in handler, and tell the agent's service."""
     stop(conn, open_round(conn, round_id), f"Stopped by {handler['name']}")
-    background.add_task(agent_service.notify, f"/rounds/{round_id}/stop")
+    background.add_task(agent_service.tell, "stop_round", round_id=round_id)
     return {"stage": "stopped"}
 
 

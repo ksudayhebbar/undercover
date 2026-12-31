@@ -13,9 +13,12 @@ from psycopg_pool import ConnectionPool
 
 POOL_SIZE = 4
 POOL_TIMEOUT = 300
+# The app waits 10 seconds for an answer, and a first request sets up before it answers
+SET_UP_TIMEOUT = 8
 SETTINGS: dict[str, Any] = {
     "autocommit": True,
-    "prepare_threshold": 0,
+    # The transaction pooler Runtime goes through can't keep prepared statements
+    "prepare_threshold": None,
     "row_factory": dict_row,
     "options": "-c search_path=undercover",
 }
@@ -43,7 +46,7 @@ def pool() -> ConnectionPool[Connection[DictRow]]:
 
 def set_up() -> None:
     """Create the checkpointer's tables the first time."""
-    with pool().connection() as connection:
+    with pool().connection(timeout=SET_UP_TIMEOUT) as connection:
         PostgresSaver(connection).setup()
 
 

@@ -4,7 +4,7 @@ The pilot is built, to `docs/PLAN.md`, the agent's harness, to `docs/PLAN_HARNES
 
 The Gateway, the context layer, the complete decision record, the memory and the claim page's steps are built to `docs/PLAN_CONTEXT.md`. The Gateway and AgentCore Memory are tested with stand-ins only, until `labs/week3day3.ipynb` creates them on AWS. The live checks with the real model, which need a reseed, are still to do.
 
-Sending claims back and the agent on AgentCore Runtime are being built to `docs/PLAN_RUNTIME.md`. A claim that waits for a sign-off pauses on its thread, and the agent resumes it once it's signed off, or decides it again when a senior handler sends it back with a note. The agent holds each claim it works through the backend (`backend/holds.py`, `agent/hold.py`), says so every minute, and loses the claim after five minutes of silence. So a claim whose work was cut off, as by Ctrl-C, can be worked again after up to five minutes.
+Sending claims back and the agent on AgentCore Runtime are being built to `docs/PLAN_RUNTIME.md`. A claim that waits for a sign-off pauses on its thread, and the agent resumes it once it's signed off, or decides it again when a senior handler sends it back with a note. The agent holds each claim it works through the backend (`backend/holds.py`, `agent/hold.py`), says so every minute, and loses the claim after five minutes of silence. So a claim whose work was cut off, as by Ctrl-C, can be worked again after up to five minutes. The agent is an AgentCore app, `agent/entrypoint.py`, on port 8080, in place of its service.
 
 The security changes are built to `docs/PLAN_SECURE.md`. Their checks with the real model, which need a reseed, are still to do.
 
